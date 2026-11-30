@@ -124,7 +124,7 @@ Plain config values, not credentials — this is why they're Variables, not Secr
 | Name | Value | Status |
 |---|---|---|
 | `NEXT_PUBLIC_SITE_URL` | `https://dr-waleedmoussa.com` | **Confirmed — ready to add.** Non-www is canonical; `www` redirects to it via the generated `.htaccess`. |
-| `HOSTINGER_DOCUMENT_ROOT` | absolute path, e.g. `/home/u123456789/domains/dr-waleedmoussa.com/public_html` | **Still unknown — do not invent it.** Get the real value once the Hostinger site exists: hPanel → Websites → dr-waleedmoussa.com → Advanced → SSH Access shows the account's home directory, or SSH in and `pwd` from the document root. |
+| `HOSTINGER_DOCUMENT_ROOT` | exactly `/home/u163741391/domains/dr-waleedmoussa.com/public_html` | **Confirmed directly in hPanel (2026-12-01) — ready to add.** `scripts/validate-document-root.sh` now hardcodes this as the only value it accepts; any other value — including a different site's directory on this same Hostinger account — is rejected before any SSH connection or rsync call, and `scripts/deploy-release.sh` separately re-verifies the REMOTE directory resolves to this same path before writing to it. |
 
 ### GitHub repository Secrets (Settings → Secrets and variables → Actions → **Secrets** tab)
 
@@ -135,10 +135,19 @@ Actual credentials only.
 | `NEXT_PUBLIC_SUPABASE_URL` | same value as `.env.local` | Known (same Supabase project as the CMS) |
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | same value as `.env.local` | Known |
 | `SUPABASE_SERVICE_ROLE_KEY` | same value as `.env.local` | Known — used by the build's `.htaccess` generation and by the deployment-status logger, both read-only against `site_settings`/`redirects` plus one insert/update into `deployments` |
-| `HOSTINGER_SSH_HOST` | from hPanel → SSH Access | **Unknown — Hostinger site not created yet.** |
+| `HOSTINGER_SSH_HOST` | from hPanel → SSH Access | **Unknown — no key created yet.** |
 | `HOSTINGER_SSH_PORT` | from hPanel → SSH Access | **Unknown** |
 | `HOSTINGER_SSH_USER` | from hPanel → SSH Access | **Unknown** |
 | `HOSTINGER_SSH_KEY` | a dedicated SSH private key generated for **this site only** | **Unknown — not yet generated; never reuse a key from another project** |
+
+**Host key pinning (2026-12-01):** `scripts/verify-host-key.sh` hardcodes the
+server's verified ED25519 fingerprint (`SHA256:cWq/FRZoyXjcrUscur9CPL5xYV0bTuk6O+ad9tFzSqU`,
+read directly from hPanel → Advanced → SSH Access) and checks every real
+connection against it before adding anything to `known_hosts` — this
+replaces a prior trust-on-first-use `ssh-keyscan`. A mismatch (e.g. the
+account's host key is ever regenerated) fails the deploy closed rather than
+silently trusting a new key; if that happens, re-verify the new fingerprint
+yourself in hPanel before updating the constant in that file.
 
 ### Verifying the configuration (without deploying)
 
@@ -163,6 +172,15 @@ Actual credentials only.
 4. A failed run never deletes anything on the live server (no `--delete` is
    ever used) — whatever was already there stays live. Fix the failing
    input and re-run.
+5. That first real run is also the first time the host-key fingerprint
+   check and the remote-document-root check (both described above) actually
+   run against the live server, since both need a real SSH connection. If
+   either fails, nothing is uploaded — read the step's log; a fingerprint
+   mismatch means the presented key doesn't match what was verified in
+   hPanel (do not "fix" this by just updating the pinned constant without
+   re-verifying in hPanel first), and a document-root mismatch means
+   `HOSTINGER_DOCUMENT_ROOT` resolves to something other than the approved
+   path on the server itself (e.g. a symlink).
 
 ## Going live — real content checklist
 

@@ -53,6 +53,45 @@ test("deployment start is logged before 'Run tests' — a test failure must stil
   assert.ok(startIdx < testsIdx, "logging must start before tests run, not after — a failed test run would otherwise never get a deployments row at all");
 });
 
+test("SUPABASE_SERVICE_ROLE_KEY is not in the job-level env block (it must not reach npm ci, npm test, or unrelated steps)", () => {
+  const jobsIdx = workflow.indexOf("\njobs:");
+  const stepsIdx = workflow.indexOf("\n    steps:");
+  assert.ok(jobsIdx > -1 && stepsIdx > -1, "expected to find both the jobs: block and the steps: list");
+  const jobLevelEnv = workflow.slice(jobsIdx, stepsIdx);
+  // Matches the actual YAML assignment shape, not just the bare name — a
+  // comment in this same block explains WHY it's absent, and mentions the
+  // name in prose, which must not itself trip this assertion.
+  assert.doesNotMatch(
+    jobLevelEnv,
+    /SUPABASE_SERVICE_ROLE_KEY:\s*\$\{\{/,
+    "the service-role key must only be set on the specific steps that need it, not job-wide"
+  );
+});
+
+test("SUPABASE_SERVICE_ROLE_KEY is set on exactly the three steps that read it, and no others", () => {
+  const stepNames = ["Record deployment start", "Build static export", "Record deployment result"];
+  for (const name of stepNames) {
+    const stepStart = workflow.indexOf(`name: ${name}`);
+    assert.ok(stepStart > -1, `expected to find a step named "${name}"`);
+    const nextStep = workflow.indexOf("\n      - ", stepStart);
+    const stepBlock = workflow.slice(stepStart, nextStep === -1 ? workflow.length : nextStep);
+    assert.match(
+      stepBlock,
+      /SUPABASE_SERVICE_ROLE_KEY:\s*\$\{\{\s*secrets\.SUPABASE_SERVICE_ROLE_KEY\s*\}\}/,
+      `"${name}" must set SUPABASE_SERVICE_ROLE_KEY in its own env block`
+    );
+  }
+
+  for (const name of ["npm ci", "Run tests", "Validate deployment config", "Set up SSH", "Deploy to Hostinger"]) {
+    const marker = name === "npm ci" ? "run: npm ci" : `name: ${name}`;
+    const stepStart = workflow.indexOf(marker);
+    assert.ok(stepStart > -1, `expected to find a step for "${name}"`);
+    const nextStep = workflow.indexOf("\n      - ", stepStart);
+    const stepBlock = workflow.slice(stepStart, nextStep === -1 ? workflow.length : nextStep);
+    assert.doesNotMatch(stepBlock, /SUPABASE_SERVICE_ROLE_KEY:\s*\$\{\{/, `"${name}" must not have its own SUPABASE_SERVICE_ROLE_KEY`);
+  }
+});
+
 test("the confirmed domain (dr-waleedmoussa.com) only appears in comments/docs, never as an actual hardcoded config value", () => {
   // The real config lines use vars./secrets. interpolation — assert none of
   // them degrade into a literal domain string.

@@ -35,9 +35,17 @@
 #                                 consistency with the rest of the app's env
 #                                 handling; fine to move to Variables too if
 #                                 preferred).
-#   SUPABASE_SERVICE_ROLE_KEY — required: scripts/build-static-export.mjs's
-#                                 preflight and .htaccess generation, and
-#                                 scripts/record-deployment.mjs, both need it.
+#   SUPABASE_SERVICE_ROLE_KEY — required by scripts/build-static-export.mjs's
+#                                 preflight/.htaccess generation and by
+#                                 scripts/record-deployment.mjs. Deliberately
+#                                 NOT in this job's top-level `env:` below
+#                                 (2026-12-01 security review) — it is set
+#                                 only on the three steps that actually read
+#                                 it ("Record deployment start", "Build
+#                                 static export", "Record deployment
+#                                 result"), so it is never present in
+#                                 `npm ci`, `npm test`, or any other step's
+#                                 environment.
 #   HOSTINGER_SSH_HOST, HOSTINGER_SSH_PORT, HOSTINGER_SSH_USER,
 #   HOSTINGER_SSH_KEY          — this site's own SSH key (see hPanel ->
 #                                 Websites -> dr-waleedmoussa.com -> Advanced
@@ -49,11 +57,22 @@
 #   NEXT_PUBLIC_SITE_URL       — set this to exactly: https://dr-waleedmoussa.com
 #                                 (non-www is canonical; www redirects to it,
 #                                 see the generated .htaccess).
-#   HOSTINGER_DOCUMENT_ROOT    — the absolute document root path, e.g.
-#                                 /home/u123456789/domains/dr-waleedmoussa.com/public_html
-#                                 Still UNKNOWN — do not invent it. Obtain it
-#                                 once the Hostinger site exists (see
-#                                 scripts/deploy-release.sh's header for how).
+#   HOSTINGER_DOCUMENT_ROOT    — set this to exactly:
+#                                 /home/u163741391/domains/dr-waleedmoussa.com/public_html
+#                                 Confirmed directly in hPanel (2026-12-01).
+#                                 scripts/validate-document-root.sh rejects
+#                                 any other value — including another site's
+#                                 directory on this same Hostinger account —
+#                                 before any SSH connection or rsync call,
+#                                 and scripts/deploy-release.sh separately
+#                                 re-verifies the REMOTE directory resolves
+#                                 to this same path before writing to it.
+#
+# Host key pinning: scripts/deploy-release.sh no longer trusts whatever SSH
+# host key the server happens to present. It verifies the presented
+# ED25519 key's SHA256 fingerprint against the one pinned in
+# scripts/verify-host-key.sh (read directly from hPanel, 2026-12-01) and
+# fails closed on any mismatch, before adding anything to known_hosts.
 #
 # Rollback: redeploying an older commit re-runs the same build+rsync for that
 # commit. Its HTML is restored, and its /_next/ assets are too — either
@@ -81,7 +100,11 @@ jobs:
     env:
       NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
       NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
-      SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+      # SUPABASE_SERVICE_ROLE_KEY is deliberately NOT set here (2026-12-01
+      # security review) — it's added only on the three steps below that
+      # actually need it ("Record deployment start", "Build static export",
+      # "Record deployment result"), so it's absent from every other step's
+      # environment, including npm ci, "Run tests", and "Deploy to Hostinger".
       # A repo VARIABLE, not a secret — it's a public URL. Must be set to
       # exactly https://dr-waleedmoussa.com (see the header comment above).
       # scripts/build-static-export.mjs's preflightCheckSiteUrl() fails the
@@ -106,6 +129,8 @@ jobs:
       # nothing logged at all — invisible to the administrator).
       - name: Record deployment start
         id: start
+        env:
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
         run: node scripts/record-deployment.mjs start
 
       - name: Run tests
@@ -113,6 +138,8 @@ jobs:
 
       - name: Build static export
         id: build
+        env:
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
         run: npm run build:export
 
       - name: Validate deployment config
@@ -149,6 +176,8 @@ jobs:
 
       - name: Record deployment result
         if: always()
+        env:
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
         run: |
           if [ "${{ steps.build.outcome }}" = "success" ] && [ "${{ steps.deploy.outcome }}" = "success" ]; then
             node scripts/record-deployment.mjs finish "${{ steps.start.outputs.id }}" success

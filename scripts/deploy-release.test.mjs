@@ -5,24 +5,41 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 // deploy-release.sh is a real bash script (runs on ubuntu-latest in CI) —
-// these tests run it for real, with ssh/rsync/ssh-keyscan swapped for tiny
-// fakes via the SSH_BIN/RSYNC_BIN/SSH_KEYSCAN_BIN overrides the script
-// supports for exactly this purpose, instead of reimplementing its logic in
-// JS (which could drift from what actually ships). The fakes only log their
-// own argv — they don't move real files, so these tests verify the
-// script's orchestration (order, flags, destination, failure handling),
-// not rsync's own file-selection engine (rsync isn't installed on this dev
-// machine to cross-check against — see the written report for what that
-// means is still unverified).
+// these tests run it for real, with ssh/rsync/ssh-keyscan/ssh-keygen
+// swapped for tiny fakes via the SSH_BIN/RSYNC_BIN/SSH_KEYSCAN_BIN/
+// SSH_KEYGEN_BIN overrides the script supports for exactly this purpose,
+// instead of reimplementing its logic in JS (which could drift from what
+// actually ships). The fakes only log their own argv — they don't move
+// real files, so these tests verify the script's orchestration (order,
+// flags, destination, failure handling), not rsync's own file-selection
+// engine (rsync isn't installed on this dev machine to cross-check against
+// — see the written report for what that means is still unverified).
 const root = path.resolve(fileURLToPath(new URL(".", import.meta.url)), "..");
 const rootPosix = root.replace(/\\/g, "/");
 const scriptPosix = `${rootPosix}/scripts/deploy-release.sh`;
 
-// A deliberately fake, non-production path — the real value isn't known
-// yet (final domain unconfirmed) and these tests must not assume one.
-const FAKE_DOCUMENT_ROOT = "/home/fakeuser/domains/example-not-a-real-domain.test/public_html";
+// The one and only document root validate-document-root.sh accepts —
+// anything else is rejected before any SSH/rsync call. Must stay in sync
+// with the hardcoded constant inside the script itself.
+const REAL_DOCUMENT_ROOT = "/home/u163741391/domains/dr-waleedmoussa.com/public_html";
+const TRUSTED_FINGERPRINT = "SHA256:cWq/FRZoyXjcrUscur9CPL5xYV0bTuk6O+ad9tFzSqU";
 
-function runScenario({ failPhase = null, documentRoot = FAKE_DOCUMENT_ROOT } = {}) {
+function escapeRegExp(s) {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function runScenario({
+  failPhase = null,
+  documentRoot = REAL_DOCUMENT_ROOT,
+  // What the fake ssh-keygen reports as the scanned host key's fingerprint.
+  // Defaults to the real trusted value, so by default host-key verification
+  // passes and the script proceeds to the rsync phases.
+  fingerprint = TRUSTED_FINGERPRINT,
+  // What the fake ssh (used for the remote "cd && pwd -P" check) echoes
+  // back as the resolved remote path. Defaults to the real document root,
+  // so by default the remote-directory check passes too.
+  remoteResolvedPath = REAL_DOCUMENT_ROOT,
+} = {}) {
   // failPhase: null (all succeed), 1 (assets rsync fails), 2 (content rsync
   // fails), or 3 (.htaccess rsync fails) — the fake rsync inspects its own
   // argv to tell which phase it's being called for (phase 1 passes
@@ -38,17 +55,26 @@ function runScenario({ failPhase = null, documentRoot = FAKE_DOCUMENT_ROOT } = {
     echo html > "$WORK/out/en.html"
     echo htaccess > "$WORK/out/.htaccess"
 
-    cat > "$WORK/bin/ssh" <<'EOF'
-#!/usr/bin/env bash
-echo "SSH_CALL|$*"
-exit 0
-EOF
     cat > "$WORK/bin/ssh-keyscan" <<'EOF'
 #!/usr/bin/env bash
-# deploy-release.sh redirects this script's stdout into known_hosts (exactly
-# like the real ssh-keyscan) — log to stderr instead so the test can still
-# observe the call.
+# deploy-release.sh redirects this script's output through ssh-keygen, not
+# into known_hosts directly anymore — log to stderr so the test can still
+# observe the call without corrupting the "scanned key" stdout payload.
 echo "KEYSCAN_CALL|$*" >&2
+echo "fakehost ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPLACEHOLDERKEYBODYFORTESTSONLYXXXXXXXXXXXXXXXX"
+exit 0
+EOF
+    cat > "$WORK/bin/ssh-keygen" <<EOF
+#!/usr/bin/env bash
+echo "KEYGEN_CALL|\\$*" >&2
+cat >/dev/null
+echo "256 ${fingerprint} fakehost (ED25519)"
+exit 0
+EOF
+    cat > "$WORK/bin/ssh" <<EOF
+#!/usr/bin/env bash
+echo "SSH_CALL|\\$*" >&2
+echo "${remoteResolvedPath}"
 exit 0
 EOF
     cat > "$WORK/bin/rsync" <<'EOF'
@@ -75,6 +101,7 @@ EOF
     export SSH_BIN="$WORK/bin/ssh"
     export RSYNC_BIN="$WORK/bin/rsync"
     export SSH_KEYSCAN_BIN="$WORK/bin/ssh-keyscan"
+    export SSH_KEYGEN_BIN="$WORK/bin/ssh-keygen"
     export HOME="$WORK/home"
     export FAIL_PHASE=${failPhase ?? 0}
 
@@ -85,12 +112,12 @@ EOF
   return execFileSync("bash", ["-c", bash], { encoding: "utf8" });
 }
 
-test("deploys to exactly the configured HOSTINGER_DOCUMENT_ROOT, not any hardcoded or releases/current path", () => {
+test("deploys to exactly the one approved HOSTINGER_DOCUMENT_ROOT, with no releases/current indirection", () => {
   const output = runScenario();
   assert.match(output, /SCRIPT_EXIT\|0/);
-  assert.match(output, new RegExp(`fakeuser@fakehost:${FAKE_DOCUMENT_ROOT.replace(/\//g, "\\/")}`));
+  assert.match(output, new RegExp(`fakeuser@fakehost:${escapeRegExp(REAL_DOCUMENT_ROOT)}`));
   assert.doesNotMatch(output, /releases\/current/);
-  assert.doesNotMatch(output, /drwalidmo/i, "must not fall back to any hardcoded domain/path");
+  assert.doesNotMatch(output, /drwalidmo/i, "must not fall back to any old/misspelled domain");
 });
 
 test("refuses to run (before any ssh/rsync call) when HOSTINGER_DOCUMENT_ROOT is not set", () => {
@@ -99,12 +126,48 @@ test("refuses to run (before any ssh/rsync call) when HOSTINGER_DOCUMENT_ROOT is
   assert.doesNotMatch(output, /SSH_CALL|RSYNC_CALL/, "no remote operation should have been attempted");
 });
 
-test("refuses to run (before any ssh/rsync call) when HOSTINGER_DOCUMENT_ROOT is not an absolute path", () => {
-  for (const bad of ["~/domains/example.test/public_html", "domains/example.test/public_html", "relative/path"]) {
+test("refuses to run (before any ssh/rsync call) when HOSTINGER_DOCUMENT_ROOT is not the approved path", () => {
+  for (const bad of [
+    "~/domains/example.test/public_html",
+    "domains/example.test/public_html",
+    "relative/path",
+    "/home/u163741391/domains/some-other-site.com/public_html",
+    `${REAL_DOCUMENT_ROOT}/extra-segment`,
+  ]) {
     const output = runScenario({ documentRoot: bad });
-    assert.doesNotMatch(output, /SCRIPT_EXIT\|0/, `expected failure for non-absolute path: ${bad}`);
-    assert.doesNotMatch(output, /RSYNC_CALL/, `no upload should have been attempted for: ${bad}`);
+    assert.doesNotMatch(output, /SCRIPT_EXIT\|0/, `expected failure for: ${bad}`);
+    assert.doesNotMatch(output, /KEYSCAN_CALL|SSH_CALL|RSYNC_CALL/, `no network operation should have been attempted for: ${bad}`);
   }
+});
+
+test("refuses to run (before any rsync call) when the SSH host key fingerprint does not match the pinned value", () => {
+  const output = runScenario({ fingerprint: "SHA256:0000000000000000000000000000000000000000A" });
+  assert.doesNotMatch(output, /SCRIPT_EXIT\|0/);
+  assert.match(output, /HOST KEY MISMATCH/);
+  assert.doesNotMatch(output, /SSH_CALL|RSYNC_CALL/, "no connection or upload should have been attempted after a fingerprint mismatch");
+});
+
+test("refuses to run (before any rsync call) when the remote document root does not resolve to the approved path", () => {
+  const output = runScenario({ remoteResolvedPath: "/home/u163741391/domains/dr-waleedmoussa.com/some-other-dir" });
+  assert.doesNotMatch(output, /SCRIPT_EXIT\|0/);
+  assert.match(output, /REMOTE DOCUMENT ROOT MISMATCH/);
+  assert.doesNotMatch(output, /RSYNC_CALL/, "no upload should have been attempted when the remote directory doesn't match");
+});
+
+test("refuses to run (before any rsync call) when the remote document root cannot be resolved at all", () => {
+  const output = runScenario({ remoteResolvedPath: "" });
+  assert.doesNotMatch(output, /SCRIPT_EXIT\|0/);
+  assert.doesNotMatch(output, /RSYNC_CALL/, "no upload should have been attempted when the remote directory check comes back empty");
+});
+
+test("verifies the host key fingerprint and the remote document root before the FIRST rsync call", () => {
+  const output = runScenario();
+  const keygenIdx = output.indexOf("KEYGEN_CALL|");
+  const sshIdx = output.indexOf("SSH_CALL|");
+  const firstRsyncIdx = output.indexOf("RSYNC_CALL|");
+  assert.ok(keygenIdx > -1 && sshIdx > -1 && firstRsyncIdx > -1, "all three calls should have happened");
+  assert.ok(keygenIdx < firstRsyncIdx, "fingerprint verification must happen before any rsync call");
+  assert.ok(sshIdx < firstRsyncIdx, "the remote document-root check must happen before any rsync call");
 });
 
 test("never passes --delete (or an equivalent deletion flag) to rsync", () => {
@@ -155,8 +218,13 @@ test("an SSH keyscan/connection failure stops the deployment before any upload",
 
     cat > "$WORK/bin/ssh-keyscan" <<'EOF'
 #!/usr/bin/env bash
-echo "KEYSCAN_CALL|$*"
+echo "KEYSCAN_CALL|$*" >&2
 exit 1
+EOF
+    cat > "$WORK/bin/ssh-keygen" <<'EOF'
+#!/usr/bin/env bash
+echo "KEYGEN_CALL|$*" >&2
+exit 0
 EOF
     cat > "$WORK/bin/rsync" <<'EOF'
 #!/usr/bin/env bash
@@ -165,6 +233,7 @@ exit 0
 EOF
     cat > "$WORK/bin/ssh" <<'EOF'
 #!/usr/bin/env bash
+echo "SSH_CALL|$*" >&2
 exit 0
 EOF
     chmod +x "$WORK/bin/"*
@@ -172,10 +241,11 @@ EOF
     export HOSTINGER_SSH_HOST=fakehost
     export HOSTINGER_SSH_PORT=2222
     export HOSTINGER_SSH_USER=fakeuser
-    export HOSTINGER_DOCUMENT_ROOT="${FAKE_DOCUMENT_ROOT}"
+    export HOSTINGER_DOCUMENT_ROOT="${REAL_DOCUMENT_ROOT}"
     export SSH_BIN="$WORK/bin/ssh"
     export RSYNC_BIN="$WORK/bin/rsync"
     export SSH_KEYSCAN_BIN="$WORK/bin/ssh-keyscan"
+    export SSH_KEYGEN_BIN="$WORK/bin/ssh-keygen"
     export HOME="$WORK/home"
 
     set +e
@@ -184,7 +254,7 @@ EOF
   `;
   const output = execFileSync("bash", ["-c", bash], { encoding: "utf8" });
   assert.doesNotMatch(output, /SCRIPT_EXIT\|0/, "a keyscan/connection failure must abort the script");
-  assert.doesNotMatch(output, /RSYNC_CALL/, "no upload should have been attempted");
+  assert.doesNotMatch(output, /KEYGEN_CALL|RSYNC_CALL/, "no fingerprint computation or upload should have been attempted");
 });
 
 test("ssh-keyscan is called with its own -T timeout flag, not ssh's -o ConnectTimeout", () => {
@@ -195,10 +265,11 @@ test("ssh-keyscan is called with its own -T timeout flag, not ssh's -o ConnectTi
   assert.doesNotMatch(keyscanCall, /ConnectTimeout/);
 });
 
-test("rsync's ssh transport uses -o ConnectTimeout", () => {
+test("rsync's ssh transport uses -o ConnectTimeout and -o StrictHostKeyChecking=yes", () => {
   const output = runScenario();
   const rsyncCalls = output.split("\n").filter((l) => l.startsWith("RSYNC_CALL|"));
   for (const call of rsyncCalls) {
     assert.match(call, /ConnectTimeout=\d+/);
+    assert.match(call, /StrictHostKeyChecking=yes/);
   }
 });
