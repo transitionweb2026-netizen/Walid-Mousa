@@ -40,14 +40,20 @@ export async function getSiteBranding(): Promise<SiteBranding> {
     credentials: siteContent.brand.credentials,
     specialty: { en: "Consultant Andrologist & Reproductive Microsurgeon", ar: "استشاري أمراض الذكورة وجرّاح الخصوبة الميكروسكوبي" },
     websiteTitle: siteContent.brand.name,
-    websiteUrl: process.env.NEXT_PUBLIC_SITE_URL || "https://www.drwalidmoussa.com",
+    websiteUrl: process.env.NEXT_PUBLIC_SITE_URL || "https://dr-waleedmoussa.com",
     orgName: siteContent.brand.nameLocalized,
     defaultMetaDescription: siteContent.seo.defaultDescription,
     defaultRobots: "index,follow",
-    logo: null,
+    // The real brand mark (2026-11-30) — used until an admin uploads a
+    // replacement via Website Settings → Logo / Default OG Image. favicon /
+    // appleTouchIcon have no equivalent here: they're left null so Next's
+    // own app/icon.png + app/apple-icon.png file-convention icons (the same
+    // real asset) serve as the fallback instead — that's automatic, not
+    // something this function needs to wire up.
+    logo: { src: "/brand/logo-waleed-moussa.webp", alt: siteContent.brand.nameLocalized },
     favicon: null,
     appleTouchIcon: null,
-    defaultOgImage: null,
+    defaultOgImage: "/og/waleed-moussa-og.jpg",
   };
   const supabase = await getPublicClient();
   if (!supabase) return fallback;
@@ -65,10 +71,10 @@ export async function getSiteBranding(): Promise<SiteBranding> {
       orgName: { en: data.org_name_en, ar: data.org_name_ar },
       defaultMetaDescription: { en: data.default_meta_description_en ?? fallback.defaultMetaDescription.en, ar: data.default_meta_description_ar ?? fallback.defaultMetaDescription.ar },
       defaultRobots: data.default_robots,
-      logo: data.logo_media_id ? toMediaImage(media.get(data.logo_media_id) ?? null, fallback.name) : null,
+      logo: data.logo_media_id ? toMediaImage(media.get(data.logo_media_id) ?? null, fallback.name) : fallback.logo,
       favicon: url(data.favicon_media_id),
       appleTouchIcon: url(data.apple_touch_icon_media_id),
-      defaultOgImage: url(data.default_og_image_id),
+      defaultOgImage: url(data.default_og_image_id) ?? fallback.defaultOgImage,
     };
   } catch (error) {
     console.error("[cms] getSiteBranding failed:", error);

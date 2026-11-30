@@ -1,7 +1,9 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { after } from "next/server";
 import { createClient } from "@/lib/supabase/server";
+import { triggerDeploy } from "@/lib/cms/triggerDeploy";
 
 export interface ActionResult {
   ok: boolean;
@@ -15,6 +17,7 @@ export async function updatePageSeo(pageId: string, patch: Record<string, unknow
   if (error) return { ok: false, error: error.message };
 
   revalidatePath("/", "layout");
+  after(triggerDeploy);
   return { ok: true };
 }
 
@@ -39,5 +42,6 @@ export async function upsertItemSeo(table: string, itemId: string, patch: Record
   if (error) return { ok: false, error: error.message };
 
   revalidatePath("/", "layout");
+  after(triggerDeploy);
   return { ok: true };
 }

@@ -15,7 +15,7 @@ import {
   getFaqs,
   getFeaturedArticles,
 } from "@/lib/cms/publicContent";
-import { getContactInfo, getSocialLinks } from "@/lib/cms/publicSettings";
+import { getContactInfo, getSocialLinks, getSiteBranding } from "@/lib/cms/publicSettings";
 import { JsonLd } from "@/components/seo/JsonLd";
 import { buildWebPageJsonLd } from "@/lib/structuredData";
 
@@ -64,6 +64,7 @@ export default async function HomePage({ params }: PageProps<"/[locale]">) {
     articles,
     contact,
     social,
+    branding,
   ] = await Promise.all([
     getHomeSections(),
     getStatistics(),
@@ -77,6 +78,7 @@ export default async function HomePage({ params }: PageProps<"/[locale]">) {
     getFeaturedArticles(),
     getContactInfo(),
     getSocialLinks(),
+    getSiteBranding(),
   ]);
 
   const localeRoot = `/${locale}`;
@@ -90,6 +92,7 @@ export default async function HomePage({ params }: PageProps<"/[locale]">) {
           path: "",
           name: siteContent.seo.defaultTitle[locale],
           description: siteContent.seo.defaultDescription[locale],
+          siteUrl: branding.websiteUrl,
         })}
       />
       <Hero

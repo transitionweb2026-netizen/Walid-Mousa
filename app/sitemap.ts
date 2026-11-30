@@ -2,12 +2,14 @@ import type { MetadataRoute } from "next";
 import { locales } from "@/lib/i18n";
 import { SITE_URL } from "@/lib/seo";
 import { getPublicClient } from "@/lib/cms/publicClient";
+import { getSiteBranding } from "@/lib/cms/publicSettings";
 
 const FALLBACK_PATHS = ["", "about", "services", "videos", "articles", "contact"];
 
 // A page hidden from search (page_seo.is_indexed = false) or a status-code
 // change in `redirects` must appear without a rebuild — same reasoning as
-// `[locale]/layout.tsx`'s `force-dynamic`.
+// `[locale]/layout.tsx`'s `force-dynamic` (see that file — this exact line is
+// patched out for the static export build the same way).
 export const dynamic = "force-dynamic";
 
 /**
@@ -19,15 +21,18 @@ export const dynamic = "force-dynamic";
  * worse for SEO than omitting them.
  */
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
-  const entries = await getEntries();
+  const [entries, branding] = await Promise.all([getEntries(), getSiteBranding()]);
+  // Prefer the live, admin-editable website_url over the build-time
+  // SITE_URL fallback, consistent with canonical/OG/JSON-LD elsewhere.
+  const site = (branding.websiteUrl || SITE_URL).replace(/\/+$/, "");
   return locales.flatMap((locale) =>
     entries.map(({ path, lastModified }) => ({
-      url: `${SITE_URL}/${locale}${path ? `/${path}` : ""}`,
+      url: `${site}/${locale}${path ? `/${path}` : ""}`,
       lastModified,
       changeFrequency: "monthly" as const,
       priority: path === "" ? 1 : 0.8,
       alternates: {
-        languages: Object.fromEntries(locales.map((l) => [l, `${SITE_URL}/${l}${path ? `/${path}` : ""}`])),
+        languages: Object.fromEntries(locales.map((l) => [l, `${site}/${l}${path ? `/${path}` : ""}`])),
       },
     }))
   );

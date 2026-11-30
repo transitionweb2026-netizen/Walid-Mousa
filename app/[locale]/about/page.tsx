@@ -13,11 +13,10 @@ import {
   getGalleryImages,
   getAchievementItems,
 } from "@/lib/cms/publicContent";
-import { getContactInfo, getSocialLinks } from "@/lib/cms/publicSettings";
+import { getContactInfo, getSocialLinks, getSiteBranding } from "@/lib/cms/publicSettings";
 import { navigationItems } from "@/data/navigation";
 import { JsonLd } from "@/components/seo/JsonLd";
 import { buildWebPageJsonLd, buildBreadcrumbJsonLd } from "@/lib/structuredData";
-import { SITE_URL } from "@/lib/seo";
 
 import { Hero } from "@/components/layout/Hero";
 import { AboutDoctorSection } from "@/components/about/AboutDoctorSection";
@@ -51,7 +50,7 @@ export default async function AboutPage({ params }: PageProps<"/[locale]/about">
   if (!isLocale(raw)) notFound();
   const locale = raw;
 
-  const [sections, stats, certificates, career, whyPoints, expertise, gallery, achievements, contact, social] = await Promise.all([
+  const [sections, stats, certificates, career, whyPoints, expertise, gallery, achievements, contact, social, branding] = await Promise.all([
     getAboutSections(),
     getStatistics(),
     getCertificates(),
@@ -62,6 +61,7 @@ export default async function AboutPage({ params }: PageProps<"/[locale]/about">
     getAchievementItems(),
     getContactInfo(),
     getSocialLinks(),
+    getSiteBranding(),
   ]);
 
   const localeRoot = `/${locale}`;
@@ -78,10 +78,11 @@ export default async function AboutPage({ params }: PageProps<"/[locale]/about">
             path: "about",
             name: `${h.headline[locale]} ${h.headlineAccent[locale]}`,
             description: h.description[locale],
+            siteUrl: branding.websiteUrl,
           }),
           buildBreadcrumbJsonLd([
-            { name: navigationItems[0].label[locale], url: `${SITE_URL}/${locale}` },
-            { name: nav?.label[locale] ?? h.headline[locale], url: `${SITE_URL}/${locale}/about` },
+            { name: navigationItems[0].label[locale], url: `${branding.websiteUrl}/${locale}` },
+            { name: nav?.label[locale] ?? h.headline[locale], url: `${branding.websiteUrl}/${locale}/about` },
           ]),
         ]}
       />

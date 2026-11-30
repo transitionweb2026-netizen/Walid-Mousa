@@ -1,7 +1,9 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { after } from "next/server";
 import { createClient } from "@/lib/supabase/server";
+import { triggerDeploy } from "@/lib/cms/triggerDeploy";
 
 const SINGLETON_TABLES = [
   "site_settings",
@@ -29,5 +31,6 @@ export async function updateSettings(table: string, patch: Record<string, unknow
   if (error) return { ok: false, error: error.message };
 
   revalidatePath("/", "layout");
+  after(triggerDeploy);
   return { ok: true };
 }

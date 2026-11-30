@@ -9,8 +9,26 @@ const supabaseHostname = process.env.NEXT_PUBLIC_SUPABASE_URL
   ? new URL(process.env.NEXT_PUBLIC_SUPABASE_URL).hostname
   : undefined;
 
+// Set by scripts/build-static-export.mjs only — the normal `next build` used
+// for the Vercel (admin + dynamic) deployment never sets this.
+const isStaticExport = process.env.STATIC_EXPORT === "1";
+
 const nextConfig: NextConfig = {
+  ...(isStaticExport ? { output: "export" as const } : {}),
+  ...(isStaticExport
+    ? {
+        // scripts/build-static-export.mjs renames app/admin out of the route
+        // tree for this build, but Next's own build-time typecheck still
+        // walks the whole project (not just the active routes) and chokes on
+        // admin-support modules (components/admin/*, lib/cms/admin*.ts) that
+        // import from the now-missing `@/app/admin/...` path. That's a build
+        // artifact, not a real error — `npx tsc --noEmit` against the
+        // UNMODIFIED tree is what actually guards correctness.
+        typescript: { ignoreBuildErrors: true },
+      }
+    : {}),
   images: {
+    unoptimized: isStaticExport,
     remotePatterns: [
       { protocol: "https", hostname: "images.unsplash.com" },
       { protocol: "https", hostname: "img.youtube.com" },

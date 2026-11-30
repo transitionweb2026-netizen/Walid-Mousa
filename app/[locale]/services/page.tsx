@@ -5,12 +5,11 @@ import { heroes } from "@/data/hero";
 import { buildPageMetadata } from "@/lib/cms/publicSeo";
 import { getServicesSections } from "@/lib/cms/publicSections";
 import { getSpecialties, getSurgeries, getTechnologies, getOtherServices, getFaqs } from "@/lib/cms/publicContent";
-import { getContactInfo, getSocialLinks } from "@/lib/cms/publicSettings";
+import { getContactInfo, getSocialLinks, getSiteBranding } from "@/lib/cms/publicSettings";
 import { surgeryToCard, surgeryToDetail, technologyToCard, technologyToDetail } from "@/lib/careAdapters";
 import { navigationItems } from "@/data/navigation";
 import { JsonLd } from "@/components/seo/JsonLd";
 import { buildWebPageJsonLd, buildBreadcrumbJsonLd } from "@/lib/structuredData";
-import { SITE_URL } from "@/lib/seo";
 
 import { Hero } from "@/components/layout/Hero";
 import { SpecialtySelector } from "@/components/services/SpecialtySelector";
@@ -41,7 +40,7 @@ export default async function ServicesPage({ params }: PageProps<"/[locale]/serv
   if (!isLocale(raw)) notFound();
   const locale = raw;
 
-  const [sections, specialties, surgeries, technologies, otherServices, faqs, contact, social] = await Promise.all([
+  const [sections, specialties, surgeries, technologies, otherServices, faqs, contact, social, branding] = await Promise.all([
     getServicesSections(),
     getSpecialties(),
     getSurgeries(),
@@ -50,6 +49,7 @@ export default async function ServicesPage({ params }: PageProps<"/[locale]/serv
     getFaqs("services"),
     getContactInfo(),
     getSocialLinks(),
+    getSiteBranding(),
   ]);
 
   const cref = (c: { url: string }) => `/${locale}${c.url}`;
@@ -67,10 +67,11 @@ export default async function ServicesPage({ params }: PageProps<"/[locale]/serv
             path: "services",
             name: `${h.headline[locale]} ${h.headlineAccent[locale]}`,
             description: h.description[locale],
+            siteUrl: branding.websiteUrl,
           }),
           buildBreadcrumbJsonLd([
-            { name: navigationItems[0].label[locale], url: `${SITE_URL}/${locale}` },
-            { name: nav?.label[locale] ?? h.headline[locale], url: `${SITE_URL}/${locale}/services` },
+            { name: navigationItems[0].label[locale], url: `${branding.websiteUrl}/${locale}` },
+            { name: nav?.label[locale] ?? h.headline[locale], url: `${branding.websiteUrl}/${locale}/services` },
           ]),
         ]}
       />

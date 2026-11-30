@@ -5,6 +5,7 @@ import { updatePageSeo } from "@/app/admin/actions/pageSeo";
 import { MediaPicker } from "@/components/admin/MediaPicker";
 import type { MediaRow } from "@/lib/cms/media";
 import { cn } from "@/lib/utils";
+import { SITE_URL } from "@/lib/seo";
 import type { Tables } from "@/lib/supabase/types";
 
 type PageRow = Tables<"pages">;
@@ -17,8 +18,17 @@ const FIELDS: { key: string; label: string; multiline?: boolean }[] = [
   { key: "og_description", label: "OG Description", multiline: true },
 ];
 
-/** Per-page SEO — one tab per page (Home/About/Services/Videos/Articles/Contact), EN/AR + canonical + OG image + index/follow. */
-export function PageSeoManager({ entries }: { entries: { page: PageRow; seo: PageSeoRow | null }[] }) {
+/**
+ * Per-page SEO — one tab per page (Home/About/Services/Videos/Articles/Contact),
+ * EN/AR + canonical + OG image + index/follow.
+ *
+ * `siteUrl` should be the live `site_settings.website_url` (passed by the
+ * page, from Supabase) so this preview matches what admins just saved on the
+ * Website Settings page — not the build-time SITE_URL fallback, which only
+ * applies when Supabase is unreachable.
+ */
+export function PageSeoManager({ entries, siteUrl = SITE_URL }: { entries: { page: PageRow; seo: PageSeoRow | null }[]; siteUrl?: string }) {
+  const siteHost = siteUrl.replace(/^https?:\/\//, "");
   const [activeId, setActiveId] = useState(entries[0]?.page.id);
   const active = entries.find((e) => e.page.id === activeId);
   const [values, setValues] = useState<Record<string, Record<string, unknown>>>(
@@ -127,7 +137,7 @@ export function PageSeoManager({ entries }: { entries: { page: PageRow; seo: Pag
           <p className="mb-1 text-xs font-bold uppercase tracking-wider text-brand-muted">Google preview</p>
           <div className="rounded-xl border border-brand-line/60 bg-white p-3">
             <p className="truncate text-[#1a0dab] text-base">{(current[`seo_title_${lang}`] as string) || active.page.name_en}</p>
-            <p className="text-xs text-[#006621]">drwalidmoussa.com{active.page.slug ? `/${active.page.slug}` : ""}</p>
+            <p className="text-xs text-[#006621]">{siteHost}{active.page.slug ? `/${active.page.slug}` : ""}</p>
             <p className="mt-0.5 line-clamp-2 text-sm text-[#4d5156]">{(current[`meta_description_${lang}`] as string) || ""}</p>
           </div>
         </div>

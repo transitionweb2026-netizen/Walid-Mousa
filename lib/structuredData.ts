@@ -71,8 +71,15 @@ export function buildWebSiteJsonLd(branding: SiteBranding, locale: Locale) {
   };
 }
 
-export function buildWebPageJsonLd(opts: { locale: Locale; path: string; name: string; description?: string }) {
-  const url = absoluteUrl(SITE_URL, `/${opts.locale}${opts.path ? `/${opts.path}` : ""}`);
+/**
+ * `siteUrl` defaults to the build-time SITE_URL fallback — pass the live
+ * `branding.websiteUrl` when the caller already has it in scope (see
+ * app/[locale]/articles/page.tsx) so this stays consistent with the
+ * admin-editable Website Settings value instead of silently diverging from it.
+ */
+export function buildWebPageJsonLd(opts: { locale: Locale; path: string; name: string; description?: string; siteUrl?: string }) {
+  const base = opts.siteUrl || SITE_URL;
+  const url = absoluteUrl(base, `/${opts.locale}${opts.path ? `/${opts.path}` : ""}`);
   return {
     "@type": "WebPage",
     "@id": `${url}#webpage`,
@@ -80,7 +87,7 @@ export function buildWebPageJsonLd(opts: { locale: Locale; path: string; name: s
     name: opts.name,
     description: opts.description || undefined,
     inLanguage: opts.locale,
-    isPartOf: { "@id": `${SITE_URL}/#website` },
+    isPartOf: { "@id": `${origin(base)}/#website` },
   };
 }
 
@@ -96,9 +103,10 @@ export function buildBreadcrumbJsonLd(items: { name: string; url: string }[]) {
   };
 }
 
-export function buildArticleJsonLd(opts: { locale: Locale; article: ArticleItem; seo?: ItemSeo | null; authorName: string }) {
-  const { locale, article, seo, authorName } = opts;
-  const pageUrl = absoluteUrl(SITE_URL, `/${locale}/articles`);
+export function buildArticleJsonLd(opts: { locale: Locale; article: ArticleItem; seo?: ItemSeo | null; authorName: string; siteUrl?: string }) {
+  const { locale, article, seo, authorName, siteUrl } = opts;
+  const base = siteUrl || SITE_URL;
+  const pageUrl = absoluteUrl(base, `/${locale}/articles`);
   const headline = (seo?.title[locale] || article.title[locale]) as string;
   const description = (seo?.description[locale] || article.excerpt[locale]) as string | undefined;
   const image = seo?.ogImage || article.image.src;
@@ -109,7 +117,7 @@ export function buildArticleJsonLd(opts: { locale: Locale; article: ArticleItem;
     description: description || undefined,
     image: image ? [image] : undefined,
     author: { "@type": "Person", name: authorName },
-    publisher: { "@id": `${SITE_URL}/#organization` },
+    publisher: { "@id": `${origin(base)}/#organization` },
     datePublished: article.date,
     mainEntityOfPage: pageUrl,
     inLanguage: locale,

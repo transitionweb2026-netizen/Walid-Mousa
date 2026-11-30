@@ -72,6 +72,7 @@ const GROUPS: NavGroup[] = [
   { label: "Global Settings", items: SETTINGS },
   { label: "SEO", items: SEO },
   { label: "Redirects", items: [{ label: "Redirects", href: "/admin/redirects" }] },
+  { label: "Deployments", items: [{ label: "Public Site Deployments", href: "/admin/deployments" }] },
 ];
 
 function NavLink({ item, onNavigate }: { item: NavLeaf; onNavigate?: () => void }) {

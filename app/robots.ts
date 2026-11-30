@@ -3,7 +3,9 @@ import { SITE_URL } from "@/lib/seo";
 import { getSiteBranding } from "@/lib/cms/publicSettings";
 
 // Flipping site_settings.default_robots to noindex must take effect without
-// a rebuild — same reasoning as `[locale]/layout.tsx`'s `force-dynamic`.
+// a rebuild — same reasoning as `[locale]/layout.tsx`'s `force-dynamic` (see
+// that file — this exact line is patched out for the static export build the
+// same way).
 export const dynamic = "force-dynamic";
 
 /**
@@ -14,10 +16,14 @@ export const dynamic = "force-dynamic";
 export default async function robots(): Promise<MetadataRoute.Robots> {
   const branding = await getSiteBranding();
   const disallowAll = branding.defaultRobots.toLowerCase().includes("noindex");
+  // Prefer the live, admin-editable website_url over the build-time
+  // SITE_URL fallback — branding is already fetched above for defaultRobots,
+  // so this is free (no extra query).
+  const site = (branding.websiteUrl || SITE_URL).replace(/\/+$/, "");
 
   return {
     rules: disallowAll ? { userAgent: "*", disallow: "/" } : { userAgent: "*", allow: "/", disallow: "/admin" },
-    sitemap: `${SITE_URL}/sitemap.xml`,
-    host: SITE_URL,
+    sitemap: `${site}/sitemap.xml`,
+    host: site,
   };
 }

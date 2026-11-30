@@ -5,11 +5,10 @@ import { heroes } from "@/data/hero";
 import { buildPageMetadata } from "@/lib/cms/publicSeo";
 import { getVideosSections } from "@/lib/cms/publicSections";
 import { getVideos } from "@/lib/cms/publicContent";
-import { getContactInfo, getSocialLinks } from "@/lib/cms/publicSettings";
+import { getContactInfo, getSocialLinks, getSiteBranding } from "@/lib/cms/publicSettings";
 import { navigationItems } from "@/data/navigation";
 import { JsonLd } from "@/components/seo/JsonLd";
 import { buildWebPageJsonLd, buildBreadcrumbJsonLd } from "@/lib/structuredData";
-import { SITE_URL } from "@/lib/seo";
 
 import { Hero } from "@/components/layout/Hero";
 import { Section } from "@/components/ui/Section";
@@ -37,11 +36,12 @@ export default async function VideosPage({ params }: PageProps<"/[locale]/videos
   if (!isLocale(raw)) notFound();
   const locale = raw;
 
-  const [sections, videos, contact, social] = await Promise.all([
+  const [sections, videos, contact, social, branding] = await Promise.all([
     getVideosSections(),
     getVideos(),
     getContactInfo(),
     getSocialLinks(),
+    getSiteBranding(),
   ]);
   const cref = (c: { url: string }) => `/${locale}${c.url}`;
   const h = heroes.videos;
@@ -56,10 +56,11 @@ export default async function VideosPage({ params }: PageProps<"/[locale]/videos
             path: "videos",
             name: `${h.headline[locale]} ${h.headlineAccent[locale]}`.replace(/،|,/g, ""),
             description: h.description[locale],
+            siteUrl: branding.websiteUrl,
           }),
           buildBreadcrumbJsonLd([
-            { name: navigationItems[0].label[locale], url: `${SITE_URL}/${locale}` },
-            { name: nav?.label[locale] ?? h.headline[locale], url: `${SITE_URL}/${locale}/videos` },
+            { name: navigationItems[0].label[locale], url: `${branding.websiteUrl}/${locale}` },
+            { name: nav?.label[locale] ?? h.headline[locale], url: `${branding.websiteUrl}/${locale}/videos` },
           ]),
         ]}
       />

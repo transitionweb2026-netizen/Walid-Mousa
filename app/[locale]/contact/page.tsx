@@ -12,11 +12,11 @@ import {
   getContactIntro,
   getSocialLinks,
   getFooterContent,
+  getSiteBranding,
 } from "@/lib/cms/publicSettings";
 import { navigationItems } from "@/data/navigation";
 import { JsonLd } from "@/components/seo/JsonLd";
 import { buildWebPageJsonLd, buildBreadcrumbJsonLd } from "@/lib/structuredData";
-import { SITE_URL } from "@/lib/seo";
 
 import { Hero } from "@/components/layout/Hero";
 import { Section } from "@/components/ui/Section";
@@ -48,7 +48,7 @@ export default async function ContactPage({ params }: PageProps<"/[locale]/conta
   if (!isLocale(raw)) notFound();
   const locale = raw;
 
-  const [sections, contact, form, intro, social, footer, assurances, locations] = await Promise.all([
+  const [sections, contact, form, intro, social, footer, assurances, locations, branding] = await Promise.all([
     getContactSections(),
     getContactInfo(),
     getContactFormSettings(),
@@ -57,6 +57,7 @@ export default async function ContactPage({ params }: PageProps<"/[locale]/conta
     getFooterContent(),
     getContactAssurances(),
     getClinicLocations(),
+    getSiteBranding(),
   ]);
   const cref = (c: { url: string }) => `/${locale}${c.url}`;
   const h = heroes.contact;
@@ -71,10 +72,11 @@ export default async function ContactPage({ params }: PageProps<"/[locale]/conta
             path: "contact",
             name: `${h.headline[locale]} ${h.headlineAccent[locale]}`,
             description: h.description[locale],
+            siteUrl: branding.websiteUrl,
           }),
           buildBreadcrumbJsonLd([
-            { name: navigationItems[0].label[locale], url: `${SITE_URL}/${locale}` },
-            { name: nav?.label[locale] ?? h.headline[locale], url: `${SITE_URL}/${locale}/contact` },
+            { name: navigationItems[0].label[locale], url: `${branding.websiteUrl}/${locale}` },
+            { name: nav?.label[locale] ?? h.headline[locale], url: `${branding.websiteUrl}/${locale}/contact` },
           ]),
         ]}
       />

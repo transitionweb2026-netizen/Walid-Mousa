@@ -1,7 +1,9 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { after } from "next/server";
 import { createClient } from "@/lib/supabase/server";
+import { triggerDeploy } from "@/lib/cms/triggerDeploy";
 
 /**
  * One generic, table-agnostic set of CRUD actions backing every "Content"
@@ -115,6 +117,7 @@ export async function toggleCollectionField(table: string, id: string, field: st
 /** Revalidates every public route that could show this table's data. */
 function revalidateCollection(table: CollectionTable) {
   revalidatePath("/", "layout");
+  after(triggerDeploy);
   const pathsByTable: Partial<Record<CollectionTable, string[]>> = {
     conditions: ["/[locale]", "/[locale]/services", "/[locale]/about"],
     condition_seo: ["/[locale]/services"],

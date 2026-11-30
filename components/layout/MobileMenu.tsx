@@ -1,6 +1,7 @@
 "use client";
 
 import { AnimatePresence, motion } from "framer-motion";
+import Image from "next/image";
 import Link from "next/link";
 import { useEffect } from "react";
 import { createPortal } from "react-dom";
@@ -64,7 +65,12 @@ export function MobileMenu({ open, onClose, locale, isActive, nav, branding, con
             aria-label={menuLabel}
           >
             <div className="flex items-center justify-between">
-              <span className="font-heading text-base font-extrabold text-brand-ink">{branding.orgName[locale]}</span>
+              <span className="flex items-center gap-2.5">
+                {branding.logo && (
+                  <Image src={branding.logo.src} alt={branding.logo.alt[locale]} width={32} height={32} className="h-8 w-8 shrink-0 object-contain" />
+                )}
+                <span className="font-heading text-base font-extrabold text-brand-ink">{branding.orgName[locale]}</span>
+              </span>
               <button
                 type="button"
                 onClick={onClose}

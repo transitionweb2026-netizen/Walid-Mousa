@@ -109,6 +109,13 @@ export async function getAdminRedirects() {
   return data ?? [];
 }
 
+/** Recent runs of the static-export → Hostinger publish pipeline (.github/workflows/deploy-static.yml), written by CI. */
+export async function getDeployments() {
+  const supabase = await createClient();
+  const { data } = await supabase.from("deployments").select("*").order("created_at", { ascending: false }).limit(20);
+  return data ?? [];
+}
+
 export async function getAdminConditionTreatments() {
   const supabase = await createClient();
   const { data } = await supabase.from("condition_treatments").select("*").order("display_order");

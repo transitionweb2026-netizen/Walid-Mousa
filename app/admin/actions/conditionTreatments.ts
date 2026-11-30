@@ -1,7 +1,9 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { after } from "next/server";
 import { createClient } from "@/lib/supabase/server";
+import { triggerDeploy } from "@/lib/cms/triggerDeploy";
 
 export interface ActionResult {
   ok: boolean;
@@ -27,6 +29,7 @@ export async function linkTreatment(conditionId: string, treatmentId: string): P
   if (error) return { ok: false, error: error.message };
 
   revalidatePath("/", "layout");
+  after(triggerDeploy);
   return { ok: true };
 }
 
@@ -40,6 +43,7 @@ export async function unlinkTreatment(conditionId: string, treatmentId: string):
   if (error) return { ok: false, error: error.message };
 
   revalidatePath("/", "layout");
+  after(triggerDeploy);
   return { ok: true };
 }
 
@@ -58,5 +62,6 @@ export async function reorderConditionTreatments(conditionId: string, orderedTre
   if (failed?.error) return { ok: false, error: failed.error.message };
 
   revalidatePath("/", "layout");
+  after(triggerDeploy);
   return { ok: true };
 }

@@ -5,8 +5,10 @@
   "scripts": {
     "dev": "next dev",
     "build": "next build",
+    "build:export": "node --env-file-if-exists=.env.local scripts/build-static-export.mjs",
     "start": "next start",
     "lint": "eslint",
+    "test": "node --test scripts/*.test.mjs",
     "seed": "node --env-file=.env.local --import tsx/esm scripts/seed.ts"
   },
   "dependencies": {

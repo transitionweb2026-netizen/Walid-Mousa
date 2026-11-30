@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Button } from "@/components/ui/Button";
@@ -49,8 +50,16 @@ export function Navbar({ locale, nav, branding, contact }: NavbarProps) {
         )}
       >
         <Link href={localeRoot} className="group flex items-center gap-2.5">
-          <span className="relative inline-flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-brand text-white shadow-glass">
-            <span className="font-heading text-sm font-black">{branding.orgName.en.replace(/^Dr\.\s*/, "").charAt(0) || "W"}</span>
+          <span className="relative inline-flex h-9 w-9 shrink-0 items-center justify-center shadow-glass">
+            {branding.logo && (
+              <Image
+                src={branding.logo.src}
+                alt={branding.logo.alt[locale]}
+                width={36}
+                height={36}
+                className="h-9 w-9 object-contain"
+              />
+            )}
             <span aria-hidden className="glow-teal absolute -inset-1 -z-10 rounded-2xl opacity-50" />
           </span>
           <span className="flex flex-col leading-tight">

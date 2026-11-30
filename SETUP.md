@@ -49,7 +49,7 @@ project root (already gitignored):
 NEXT_PUBLIC_SUPABASE_URL=https://<your-ref>.supabase.co
 NEXT_PUBLIC_SUPABASE_ANON_KEY=eyJ...anon
 SUPABASE_SERVICE_ROLE_KEY=eyJ...service_role
-NEXT_PUBLIC_SITE_URL=https://www.drwalidmoussa.com
+NEXT_PUBLIC_SITE_URL=https://dr-waleedmoussa.com
 ```
 
 ## 4. Seed the content
@@ -95,6 +95,74 @@ npx supabase gen types typescript --project-id <your-ref> > lib/supabase/types.t
 ```
 
 Not required — everything works against the hand-written types.
+
+## 8. Production deployment — static export to Hostinger
+
+The CMS/admin you just connected above runs on Vercel, reading Supabase on
+every request. The **public** website is a separate pipeline: a static
+export (`npm run build:export`) deployed over SSH/rsync straight into
+Hostinger's document root — see `.github/workflows/deploy-static.yml` and
+`scripts/deploy-release.sh` for the full mechanics (phased, no `--delete`,
+never touches a symlink or the document root path itself). This section is
+about configuring that pipeline in GitHub — not about running it; nothing
+here has been set up yet.
+
+**Admin subdomain:** the intended admin URL is `https://admin.dr-waleedmoussa.com`.
+No code change is needed for this — `/admin` is a path, not a separate app,
+so once that subdomain is added in Vercel (Project → Settings → Domains) and
+pointed via DNS (a step outside this repo), admin login will be reachable at
+`https://admin.dr-waleedmoussa.com/admin`. Note it's `/admin` at the end, not
+the bare subdomain root — the bare root still resolves to the public
+marketing site (harmless, since nothing will link to it there, but worth
+knowing). If you'd rather the bare subdomain root go straight to login, that
+needs a small Vercel rewrite or a routing change — ask if you want that.
+
+### GitHub repository Variables (Settings → Secrets and variables → Actions → **Variables** tab)
+
+Plain config values, not credentials — this is why they're Variables, not Secrets.
+
+| Name | Value | Status |
+|---|---|---|
+| `NEXT_PUBLIC_SITE_URL` | `https://dr-waleedmoussa.com` | **Confirmed — ready to add.** Non-www is canonical; `www` redirects to it via the generated `.htaccess`. |
+| `HOSTINGER_DOCUMENT_ROOT` | absolute path, e.g. `/home/u123456789/domains/dr-waleedmoussa.com/public_html` | **Still unknown — do not invent it.** Get the real value once the Hostinger site exists: hPanel → Websites → dr-waleedmoussa.com → Advanced → SSH Access shows the account's home directory, or SSH in and `pwd` from the document root. |
+
+### GitHub repository Secrets (Settings → Secrets and variables → Actions → **Secrets** tab)
+
+Actual credentials only.
+
+| Name | Value | Status |
+|---|---|---|
+| `NEXT_PUBLIC_SUPABASE_URL` | same value as `.env.local` | Known (same Supabase project as the CMS) |
+| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | same value as `.env.local` | Known |
+| `SUPABASE_SERVICE_ROLE_KEY` | same value as `.env.local` | Known — used by the build's `.htaccess` generation and by the deployment-status logger, both read-only against `site_settings`/`redirects` plus one insert/update into `deployments` |
+| `HOSTINGER_SSH_HOST` | from hPanel → SSH Access | **Unknown — Hostinger site not created yet.** |
+| `HOSTINGER_SSH_PORT` | from hPanel → SSH Access | **Unknown** |
+| `HOSTINGER_SSH_USER` | from hPanel → SSH Access | **Unknown** |
+| `HOSTINGER_SSH_KEY` | a dedicated SSH private key generated for **this site only** | **Unknown — not yet generated; never reuse a key from another project** |
+
+### Verifying the configuration (without deploying)
+
+1. Confirm all 2 Variables and 7 Secrets above are listed under Settings →
+   Secrets and variables → Actions (saved values aren't shown again — that's
+   normal, just confirm the names exist).
+2. Run the workflow once by hand (Actions tab → "Deploy static site" → "Run
+   workflow") and watch it. A missing or malformed `HOSTINGER_DOCUMENT_ROOT`
+   fails the dedicated "Validate deployment config" step immediately —
+   before "Set up SSH" even loads a key, and long before any network
+   connection to Hostinger.
+
+### Triggering a real deployment later
+
+1. Don't, until the Hostinger site exists, its SSH credentials are confirmed
+   working, and `HOSTINGER_DOCUMENT_ROOT` holds the real path.
+2. Trigger the first real run manually (`workflow_dispatch`) so you can watch
+   it directly, rather than waiting for an automatic CMS-save trigger.
+3. After that, every CMS save already triggers this same workflow
+   automatically (`lib/cms/triggerDeploy.ts`, called from every admin action
+   in `app/admin/actions/*`) — no manual step needed for routine publishing.
+4. A failed run never deletes anything on the live server (no `--delete` is
+   ever used) — whatever was already there stays live. Fix the failing
+   input and re-run.
 
 ## Going live — real content checklist
 

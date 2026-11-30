@@ -1,7 +1,9 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { after } from "next/server";
 import { createClient } from "@/lib/supabase/server";
+import { triggerDeploy } from "@/lib/cms/triggerDeploy";
 
 export interface ActionResult {
   ok: boolean;
@@ -21,5 +23,6 @@ export async function updatePageSection(
   if (error) return { ok: false, error: error.message };
 
   revalidatePath("/", "layout");
+  after(triggerDeploy);
   return { ok: true };
 }

@@ -1,0 +1,157 @@
+# Builds the public-only static export (scripts/build-static-export.mjs)
+# and deploys it directly into the site's fixed document root over
+# SSH/rsync — see scripts/deploy-release.sh for the full rationale. This
+# hosting plan does not allow changing the document root, and replacing
+# public_html with a symlink is explicitly prohibited on this account, so
+# there is no symlink/releases-directory indirection here: rsync writes
+# straight into the document root, in three ordered phases, and NEVER
+# deletes anything (no --delete) — old, content-hashed /_next/ assets are
+# simply left in place.
+#
+# The document root is NOT hardcoded below — it's a filesystem path, not a
+# credential, so it's a repo VARIABLE (HOSTINGER_DOCUMENT_ROOT), same as the
+# confirmed production domain (NEXT_PUBLIC_SITE_URL = https://dr-waleedmoussa.com,
+# non-www canonical). Neither is guessed or invented: a dedicated, early
+# "Validate deployment config" step checks both are present and well-formed
+# BEFORE the "Set up SSH" step even loads a key into the agent — a missing or
+# malformed value stops the run before any SSH/network operation, not just
+# before the actual upload. (scripts/build-static-export.mjs's
+# preflightCheckSiteUrl() independently re-checks the site URL during the
+# build step too — belt and suspenders, same validation twice is harmless.)
+#
+# Triggers:
+#   - push to main: ships code changes (this repo's own commits).
+#   - workflow_dispatch: manual re-run, and the programmatic trigger that
+#     lib/cms/triggerDeploy.ts fires from every admin "save" (see
+#     app/admin/actions/{collections,conditionTreatments,pageSections,
+#     pageSeo,settings}.ts) so a CMS publish reaches the public site too.
+#
+# Required repo SECRETS (Settings -> Secrets and variables -> Actions ->
+# Secrets tab) — actual credentials only:
+#   NEXT_PUBLIC_SUPABASE_URL, NEXT_PUBLIC_SUPABASE_ANON_KEY — same Supabase
+#                                 project as Vercel (the anon key isn't
+#                                 secret either, strictly, but is kept
+#                                 alongside the service-role key for
+#                                 consistency with the rest of the app's env
+#                                 handling; fine to move to Variables too if
+#                                 preferred).
+#   SUPABASE_SERVICE_ROLE_KEY — required: scripts/build-static-export.mjs's
+#                                 preflight and .htaccess generation, and
+#                                 scripts/record-deployment.mjs, both need it.
+#   HOSTINGER_SSH_HOST, HOSTINGER_SSH_PORT, HOSTINGER_SSH_USER,
+#   HOSTINGER_SSH_KEY          — this site's own SSH key (see hPanel ->
+#                                 Websites -> dr-waleedmoussa.com -> Advanced
+#                                 -> SSH Access). Do not reuse another
+#                                 project's key.
+#
+# Required repo VARIABLES (Settings -> Secrets and variables -> Actions ->
+# Variables tab — not Secrets; neither of these is sensitive):
+#   NEXT_PUBLIC_SITE_URL       — set this to exactly: https://dr-waleedmoussa.com
+#                                 (non-www is canonical; www redirects to it,
+#                                 see the generated .htaccess).
+#   HOSTINGER_DOCUMENT_ROOT    — the absolute document root path, e.g.
+#                                 /home/u123456789/domains/dr-waleedmoussa.com/public_html
+#                                 Still UNKNOWN — do not invent it. Obtain it
+#                                 once the Hostinger site exists (see
+#                                 scripts/deploy-release.sh's header for how).
+#
+# Rollback: redeploying an older commit re-runs the same build+rsync for that
+# commit. Its HTML is restored, and its /_next/ assets are too — either
+# they're still on the server untouched (nothing is ever deleted), or rsync
+# re-uploads them. This is NOT a single atomic "revert" operation the way a
+# symlink swap would be: each file lands individually, so there's a brief
+# window where some pages reflect the old commit and some already reflect
+# the redeploy. No page is ever a mix of old+new content, and nothing is
+# ever missing, only briefly inconsistent across different pages.
+
+name: Deploy static site
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch: {}
+
+concurrency:
+  group: deploy-static
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    env:
+      NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
+      SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+      # A repo VARIABLE, not a secret — it's a public URL. Must be set to
+      # exactly https://dr-waleedmoussa.com (see the header comment above).
+      # scripts/build-static-export.mjs's preflightCheckSiteUrl() fails the
+      # build loudly if this is unset, rather than silently falling back to
+      # lib/seo.ts's bundled default.
+      NEXT_PUBLIC_SITE_URL: ${{ vars.NEXT_PUBLIC_SITE_URL }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+      TRIGGERED_BY: ${{ github.event_name == 'workflow_dispatch' && github.actor || 'push' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      # Runs first, before tests/build/anything — a failure at ANY later
+      # step must still show up in the admin's Deployments panel (2026-11-30
+      # review: this used to run after "Run tests", so a test failure left
+      # nothing logged at all — invisible to the administrator).
+      - name: Record deployment start
+        id: start
+        run: node scripts/record-deployment.mjs start
+
+      - name: Run tests
+        run: npm test
+
+      - name: Build static export
+        id: build
+        run: npm run build:export
+
+      - name: Validate deployment config
+        id: validate
+        if: steps.build.outcome == 'success'
+        env:
+          HOSTINGER_DOCUMENT_ROOT: ${{ vars.HOSTINGER_DOCUMENT_ROOT }}
+        # Runs BEFORE "Set up SSH" — a missing/relative HOSTINGER_DOCUMENT_ROOT
+        # must never get as far as loading an SSH key, let alone connecting.
+        run: bash scripts/validate-document-root.sh
+
+      - name: Set up SSH
+        if: steps.validate.outcome == 'success'
+        uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.HOSTINGER_SSH_KEY }}
+
+      - name: Deploy to Hostinger
+        id: deploy
+        if: steps.validate.outcome == 'success'
+        env:
+          HOSTINGER_SSH_HOST: ${{ secrets.HOSTINGER_SSH_HOST }}
+          HOSTINGER_SSH_PORT: ${{ secrets.HOSTINGER_SSH_PORT }}
+          HOSTINGER_SSH_USER: ${{ secrets.HOSTINGER_SSH_USER }}
+          HOSTINGER_DOCUMENT_ROOT: ${{ vars.HOSTINGER_DOCUMENT_ROOT }}
+        # Logic lives in scripts/deploy-release.sh (and is unit-tested there,
+        # scripts/deploy-release.test.mjs) rather than inline here — three
+        # ordered phases (assets, then content, then .htaccess), no --delete,
+        # straight into the real document root. `set -euo pipefail` in that
+        # script means any failed ssh/rsync call aborts immediately and this
+        # step (and therefore the job) fails — it can never silently continue
+        # into a later phase after an earlier one failed.
+        run: bash scripts/deploy-release.sh out
+
+      - name: Record deployment result
+        if: always()
+        run: |
+          if [ "${{ steps.build.outcome }}" = "success" ] && [ "${{ steps.deploy.outcome }}" = "success" ]; then
+            node scripts/record-deployment.mjs finish "${{ steps.start.outputs.id }}" success
+          else
+            node scripts/record-deployment.mjs finish "${{ steps.start.outputs.id }}" failed "build, config validation, or deploy step failed — see ${{ env.RUN_URL }}"
+          fi

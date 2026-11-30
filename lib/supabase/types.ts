@@ -190,6 +190,15 @@ export interface Database {
         is_active: boolean;
       } & Stamps>;
 
+      deployments: Table<{
+        id: string;
+        status: "queued" | "running" | "success" | "failed";
+        git_sha: string | null;
+        run_url: string | null;
+        triggered_by: string | null;
+        error: string | null;
+      } & Stamps>;
+
       pages: Table<{
         id: string;
         slug: string;

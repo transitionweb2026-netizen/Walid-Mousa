@@ -25,6 +25,13 @@ import { SITE_URL } from "@/lib/seo";
 // content in each page.tsx) — CMS edits must appear without a rebuild, so it
 // can't be statically cached. When Supabase is unconfigured, everything
 // falls back to /data (see lib/cms/publicClient.ts).
+//
+// Next requires this to be a literal string (it's parsed statically, not
+// evaluated) — it can't be a conditional expression. The static export build
+// (scripts/build-static-export.mjs) needs this ABSENT instead (build-time
+// fetching is the right freshness model there, rebuilt on every CMS publish),
+// so that script patches this exact line out before running `next build` and
+// restores it afterward. Keep the line exactly as-is if you touch this file.
 export const dynamic = "force-dynamic";
 
 export function generateStaticParams() {
@@ -63,6 +70,9 @@ export async function generateMetadata({
       card: "summary_large_image",
       title: siteContent.seo.defaultTitle[locale],
       description: branding.defaultMetaDescription[locale],
+      // Explicit rather than relying on it inheriting openGraph.images —
+      // not documented behavior to depend on for a production card image.
+      images: branding.defaultOgImage ? [branding.defaultOgImage] : undefined,
     },
     icons: branding.favicon ? { icon: branding.favicon, apple: branding.appleTouchIcon ?? undefined } : undefined,
     robots: { index: true, follow: true },

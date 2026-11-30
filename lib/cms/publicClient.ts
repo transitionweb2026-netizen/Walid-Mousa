@@ -1,6 +1,6 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { createClient } from "@/lib/supabase/server";
+import { createPublicClient } from "@/lib/supabase/publicClient";
 import type { Database } from "@/lib/supabase/types";
 
 let warned = false;
@@ -27,7 +27,7 @@ export async function getPublicClient(): Promise<SupabaseClient<Database> | null
     return null;
   }
   try {
-    return await createClient();
+    return createPublicClient();
   } catch (error) {
     console.error("[cms] Failed to create the Supabase client for a public page:", error);
     return null;

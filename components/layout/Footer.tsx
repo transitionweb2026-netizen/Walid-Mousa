@@ -29,7 +29,6 @@ interface FooterProps {
 export function Footer({ locale, nav, footer, social, contact, primaryLocation, branding }: FooterProps) {
   const localeRoot = `/${locale}`;
   const year = new Date().getFullYear();
-  const initial = branding.orgName.en.replace(/^Dr\.\s*/, "").charAt(0) || "W";
 
   const creditBadgeContent = (
     <>
@@ -50,9 +49,9 @@ export function Footer({ locale, nav, footer, social, contact, primaryLocation, 
         <div className="relative grid gap-10 lg:grid-cols-[1.4fr_1fr_1fr_1.1fr]">
           <div>
             <div className="flex items-center gap-2.5">
-              <span className="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-brand text-sm font-black text-white shadow-glass">
-                {initial}
-              </span>
+              {branding.logo && (
+                <Image src={branding.logo.src} alt={branding.logo.alt[locale]} width={36} height={36} className="h-9 w-9 shrink-0 object-contain" />
+              )}
               <span className="font-heading text-base font-extrabold text-brand-ink">{branding.orgName[locale]}</span>
             </div>
             <p className="mt-4 max-w-xs text-sm leading-relaxed text-brand-muted">{footer.tagline[locale]}</p>
