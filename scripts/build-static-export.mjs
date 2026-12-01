@@ -20,6 +20,7 @@ import { spawnSync } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { createClient } from "@supabase/supabase-js";
+import { optimizeImages, copyImageCacheToOut } from "./optimize-images.mjs";
 
 const root = path.resolve(fileURLToPath(new URL("..", import.meta.url)));
 const adminDir = path.join(root, "app", "admin");
@@ -198,6 +199,28 @@ export async function buildHtaccess({ env = process.env, createSupabaseClient = 
     "RewriteCond %{REQUEST_FILENAME}.html -f",
     "RewriteRule ^(.*)$ $1.html [L]",
     "",
+    "# HTTP -> HTTPS is already handled upstream, at Hostinger's CDN/edge",
+    "# (verified live 2026-12-01: curl -I http://<domain> already returns a",
+    "# 301 to https:// before this .htaccess ever runs) — not duplicated",
+    "# here, since a second redirect layer risks a loop if that ever changes",
+    "# without this file being revisited at the same time.",
+    "",
+    "# Content-hashed assets (/_next/static/, /_img/) get their own",
+    "# directory-scoped .htaccess (see writeAssetCacheHtaccess() below) with",
+    "# a one-year immutable Cache-Control — never done here by extension",
+    "# (.jpg/.png/etc), which would also match non-hashed static files like",
+    "# /icon.png or /brand/logo-*.webp and cache a future legitimate change",
+    "# to them for a year.",
+    "<IfModule mod_headers.c>",
+    "  <FilesMatch \"\\.html$\">",
+    "    Header set Cache-Control \"public, max-age=0, must-revalidate\"",
+    "  </FilesMatch>",
+    "</IfModule>",
+    "",
+    "<IfModule mod_deflate.c>",
+    "  AddOutputFilterByType DEFLATE text/html text/css application/javascript text/javascript application/json image/svg+xml application/xml",
+    "</IfModule>",
+    "",
   ];
 
   const url = env.NEXT_PUBLIC_SUPABASE_URL;
@@ -243,6 +266,23 @@ export async function writeHtaccess() {
   writeFileSync(path.join(outDir, ".htaccess"), content, "utf8");
 }
 
+const ASSET_CACHE_HTACCESS =
+  '<IfModule mod_headers.c>\n  Header set Cache-Control "public, max-age=31536000, immutable"\n</IfModule>\n';
+
+/**
+ * A directory-scoped .htaccess is how Apache cache rules get limited to
+ * content-hashed paths without relying on `<If>`/`<LocationMatch>` (the
+ * latter isn't even legal inside .htaccess) — placement in the directory
+ * IS the scope. Only touches directories that exist; _img/ is absent when
+ * optimizeImages() found nothing to optimize (e.g. an empty media library).
+ */
+export function writeAssetCacheHtaccess({ dirs = [path.join(outDir, "_next", "static"), path.join(outDir, "_img")] } = {}) {
+  for (const dir of dirs) {
+    if (!existsSync(dir)) continue;
+    writeFileSync(path.join(dir, ".htaccess"), ASSET_CACHE_HTACCESS, "utf8");
+  }
+}
+
 export function escapePattern(p) {
   // from_path values are simple paths (e.g. "/old-services") — escape regex
   // metacharacters that could appear, keep it a literal match.
@@ -255,6 +295,19 @@ async function main() {
     await preflightCheckSupabase();
   } catch (error) {
     console.error(error.message ?? error);
+    process.exit(1);
+  }
+
+  // Must finish BEFORE `next build` starts: lib/cms/imageLoader.ts and
+  // lib/cms/imageVariants.ts read the manifest this writes, synchronously,
+  // while Next renders each page — the files and the manifest both have to
+  // already exist by then. Never fails the build over a single broken
+  // image (see optimizeImages()'s own per-image error handling) — only
+  // over something that stops it running at all.
+  try {
+    await optimizeImages();
+  } catch (error) {
+    console.error("[build:export] image optimization step failed:", error.message ?? error);
     process.exit(1);
   }
 
@@ -287,6 +340,8 @@ async function main() {
     process.exit(1);
   }
 
+  copyImageCacheToOut();
+  writeAssetCacheHtaccess();
   await writeHtaccess();
   console.log("[build:export] done — static site is in out/, including a generated .htaccess.");
 }

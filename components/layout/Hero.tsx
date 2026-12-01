@@ -2,6 +2,7 @@ import Image from "next/image";
 import { Button } from "@/components/ui/Button";
 import { Reveal } from "@/components/motion/Reveal";
 import { HeroContactPanel } from "./HeroContactPanel";
+import { getImageVariants } from "@/lib/cms/imageVariants";
 import type { HeroContent } from "@/data/hero";
 import { localeDirection, type Locale } from "@/lib/i18n";
 import type { Localized } from "@/lib/types";
@@ -44,6 +45,14 @@ export function Hero({
 }: HeroProps) {
   const isRtl = localeDirection[locale] === "rtl";
   const mobileImage = data.imageMobile ?? data.image;
+  // Pre-generated AVIF/WebP/JPEG variants exist only on the static-export
+  // build (scripts/optimize-images.mjs never runs for the Vercel build) —
+  // null there falls back to plain next/image below, letting Vercel's own
+  // Image Optimization API handle it instead.
+  const desktopVariants = getImageVariants(data.image.src);
+  const mobileVariants = getImageVariants(mobileImage.src);
+  const desktopPosition = data.image.position ?? "center";
+  const mobilePosition = mobileImage.position ?? "center";
 
   return (
     <section className="mx-3 mt-3 sm:mx-6 sm:mt-4 lg:mx-8" aria-label="Hero">
@@ -61,25 +70,71 @@ export function Hero({
       >
         {/* Art-directed per breakpoint — independent crops, not just a
             resolution swap, so a portrait-friendly mobile photo can differ
-            from the wide desktop one. */}
-        <Image
-          src={mobileImage.src}
-          alt={mobileImage.alt[locale]}
-          fill
-          priority
-          sizes="100vw"
-          style={{ objectPosition: mobileImage.position }}
-          className="object-cover sm:hidden"
-        />
-        <Image
-          src={data.image.src}
-          alt={data.image.alt[locale]}
-          fill
-          priority
-          sizes="100vw"
-          style={{ objectPosition: data.image.position }}
-          className="hidden object-cover sm:block"
-        />
+            from the wide desktop one. A single <picture> with media-gated
+            <source>s is what actually makes the browser fetch only ONE of
+            the two images — CSS visibility (hidden/block) alone does not:
+            the preloader fetches any <img> it finds regardless of
+            display:none, which is why this used to download both. */}
+        {desktopVariants && mobileVariants ? (
+          <>
+            {/* No <link rel=preload> here on purpose — tried it (media-gated
+                the same way as the <source>s below) and verified live in a
+                real browser (2026-12-01) that Chromium does NOT reliably
+                honor `media` on preload links the way it does on <picture>
+                <source>: the mobile variant kept fetching even at a desktop
+                viewport, re-introducing a smaller version of the exact
+                double-fetch bug this component exists to fix. fetchPriority
+                + loading=eager on the <img> below is a weaker signal than a
+                true preload, but a real, verified fix beats an unreliable
+                one. */}
+            <picture>
+              <source media="(min-width: 640px)" type="image/avif" srcSet={desktopVariants.avifSrcSet} sizes="100vw" />
+              <source media="(min-width: 640px)" type="image/webp" srcSet={desktopVariants.webpSrcSet} sizes="100vw" />
+              <source media="(min-width: 640px)" srcSet={desktopVariants.jpgSrcSet} sizes="100vw" />
+              <source type="image/avif" srcSet={mobileVariants.avifSrcSet} sizes="100vw" />
+              <source type="image/webp" srcSet={mobileVariants.webpSrcSet} sizes="100vw" />
+              {/* This is the ACTUAL rendered element (the matched <source>
+                  only supplies its bytes) — one shared img means one shared
+                  object-position, so the desktop crop's focal point is
+                  applied via a CSS variable + an !important sm: override
+                  instead of a second element, matching this file's existing
+                  use of Tailwind arbitrary values (e.g. [animation-delay:…]
+                  above). */}
+              <img
+                src={mobileVariants.fallbackSrc}
+                srcSet={mobileVariants.jpgSrcSet}
+                sizes="100vw"
+                alt={mobileImage.alt[locale]}
+                fetchPriority="high"
+                loading="eager"
+                decoding="async"
+                className="absolute inset-0 h-full w-full object-cover sm:![object-position:var(--hero-desktop-pos)]"
+                style={{ objectPosition: mobilePosition, "--hero-desktop-pos": desktopPosition } as React.CSSProperties}
+              />
+            </picture>
+          </>
+        ) : (
+          <>
+            <Image
+              src={mobileImage.src}
+              alt={mobileImage.alt[locale]}
+              fill
+              priority
+              sizes="100vw"
+              style={{ objectPosition: mobilePosition }}
+              className="object-cover sm:hidden"
+            />
+            <Image
+              src={data.image.src}
+              alt={data.image.alt[locale]}
+              fill
+              priority
+              sizes="100vw"
+              style={{ objectPosition: desktopPosition }}
+              className="hidden object-cover sm:block"
+            />
+          </>
+        )}
 
         <div
           aria-hidden

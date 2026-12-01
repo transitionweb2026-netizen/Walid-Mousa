@@ -8,7 +8,7 @@ import { getVideos } from "@/lib/cms/publicContent";
 import { getContactInfo, getSocialLinks, getSiteBranding } from "@/lib/cms/publicSettings";
 import { navigationItems } from "@/data/navigation";
 import { JsonLd } from "@/components/seo/JsonLd";
-import { buildWebPageJsonLd, buildBreadcrumbJsonLd } from "@/lib/structuredData";
+import { buildWebPageJsonLd, buildBreadcrumbJsonLd, buildVideoObjectJsonLd } from "@/lib/structuredData";
 
 import { Hero } from "@/components/layout/Hero";
 import { Section } from "@/components/ui/Section";
@@ -62,6 +62,7 @@ export default async function VideosPage({ params }: PageProps<"/[locale]/videos
             { name: navigationItems[0].label[locale], url: `${branding.websiteUrl}/${locale}` },
             { name: nav?.label[locale] ?? h.headline[locale], url: `${branding.websiteUrl}/${locale}/videos` },
           ]),
+          ...videos.map((video) => buildVideoObjectJsonLd(video, locale, branding.websiteUrl)),
         ]}
       />
       <Hero

@@ -18,7 +18,7 @@ import { Footer } from "@/components/layout/Footer";
 import { MotionProvider } from "@/components/motion/MotionProvider";
 import { PageTransition } from "@/components/motion/PageTransition";
 import { JsonLd } from "@/components/seo/JsonLd";
-import { buildPhysicianJsonLd, buildMedicalOrganizationJsonLd, buildWebSiteJsonLd } from "@/lib/structuredData";
+import { buildPhysicianJsonLd, buildMedicalOrganizationJsonLd, buildWebSiteJsonLd, buildPersonJsonLd } from "@/lib/structuredData";
 import { SITE_URL } from "@/lib/seo";
 
 // The whole [locale] tree reads from Supabase (global settings here, page
@@ -109,6 +109,7 @@ export default async function LocaleLayout({ children, params }: LayoutProps<"/[
             buildPhysicianJsonLd(branding, contact, locale, primaryLocation?.address),
             buildMedicalOrganizationJsonLd(branding, contact, locale, social, primaryLocation?.address),
             buildWebSiteJsonLd(branding, locale),
+            buildPersonJsonLd(branding, locale),
           ]}
         />
         <MotionProvider>

@@ -17,7 +17,7 @@ import {
 } from "@/lib/cms/publicContent";
 import { getContactInfo, getSocialLinks, getSiteBranding } from "@/lib/cms/publicSettings";
 import { JsonLd } from "@/components/seo/JsonLd";
-import { buildWebPageJsonLd } from "@/lib/structuredData";
+import { buildWebPageJsonLd, buildFaqPageJsonLd } from "@/lib/structuredData";
 
 import { Hero } from "@/components/layout/Hero";
 import { DoctorIntro } from "@/components/home/DoctorIntro";
@@ -87,13 +87,16 @@ export default async function HomePage({ params }: PageProps<"/[locale]">) {
   return (
     <>
       <JsonLd
-        data={buildWebPageJsonLd({
-          locale,
-          path: "",
-          name: siteContent.seo.defaultTitle[locale],
-          description: siteContent.seo.defaultDescription[locale],
-          siteUrl: branding.websiteUrl,
-        })}
+        data={[
+          buildWebPageJsonLd({
+            locale,
+            path: "",
+            name: siteContent.seo.defaultTitle[locale],
+            description: siteContent.seo.defaultDescription[locale],
+            siteUrl: branding.websiteUrl,
+          }),
+          buildFaqPageJsonLd(faqs, locale),
+        ]}
       />
       <Hero
         locale={locale}

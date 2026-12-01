@@ -9,7 +9,7 @@ import { getContactInfo, getSocialLinks, getSiteBranding } from "@/lib/cms/publi
 import { surgeryToCard, surgeryToDetail, technologyToCard, technologyToDetail } from "@/lib/careAdapters";
 import { navigationItems } from "@/data/navigation";
 import { JsonLd } from "@/components/seo/JsonLd";
-import { buildWebPageJsonLd, buildBreadcrumbJsonLd } from "@/lib/structuredData";
+import { buildWebPageJsonLd, buildBreadcrumbJsonLd, buildFaqPageJsonLd } from "@/lib/structuredData";
 
 import { Hero } from "@/components/layout/Hero";
 import { SpecialtySelector } from "@/components/services/SpecialtySelector";
@@ -73,6 +73,7 @@ export default async function ServicesPage({ params }: PageProps<"/[locale]/serv
             { name: navigationItems[0].label[locale], url: `${branding.websiteUrl}/${locale}` },
             { name: nav?.label[locale] ?? h.headline[locale], url: `${branding.websiteUrl}/${locale}/services` },
           ]),
+          buildFaqPageJsonLd(faqs, locale),
         ]}
       />
       <Hero

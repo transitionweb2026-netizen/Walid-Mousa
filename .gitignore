@@ -17,6 +17,9 @@
 /.next/
 /out/
 
+# scripts/optimize-images.mjs's persistent download+resize cache
+/.image-cache/
+
 # production
 /build
 

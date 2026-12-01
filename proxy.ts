@@ -49,25 +49,40 @@ function getPreferredLocale(request: NextRequest): Locale {
 // bare paths (e.g. "/", "/services") are redirected to their localized
 // equivalent ("/en/services"); paths that already carry a locale pass through.
 // (Next 16 renames `middleware.ts` to `proxy.ts`.)
+// This Next.js app is deployed twice: the static export on Hostinger (the
+// one meant to be indexed) and this dynamic build on Vercel, which also
+// happens to serve the exact same public pages (plus /admin) on
+// admin.dr-waleedmoussa.com and its own *.vercel.app URL. Every response
+// through here — proxy.ts is the one place that sees every request on this
+// deployment, since it's stripped out of the static export entirely (see
+// scripts/build-static-export.mjs's hide()) — gets a sitewide noindex, so
+// only Hostinger's copy of the public pages is ever eligible for Google's
+// index; the two are not duplicate-content candidates as far as a crawler
+// is concerned.
+function withNoindex(response: NextResponse): NextResponse {
+  response.headers.set("X-Robots-Tag", "noindex, nofollow");
+  return response;
+}
+
 export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
   if (pathname === "/admin" || pathname.startsWith("/admin/")) {
-    return updateAdminSession(request);
+    return withNoindex(await updateAdminSession(request));
   }
 
   const pathnameHasLocale = locales.some(
     (locale) => pathname === `/${locale}` || pathname.startsWith(`/${locale}/`)
   );
   if (pathnameHasLocale) {
-    return NextResponse.next();
+    return withNoindex(NextResponse.next());
   }
 
   const redirect = await findRedirect(pathname);
   if (redirect) {
     const url = request.nextUrl.clone();
     url.pathname = redirect.to;
-    return NextResponse.redirect(url, redirect.status);
+    return withNoindex(NextResponse.redirect(url, redirect.status));
   }
 
   const locale = getPreferredLocale(request);
@@ -76,7 +91,7 @@ export async function proxy(request: NextRequest) {
 
   const response = NextResponse.redirect(url);
   response.cookies.set(LOCALE_COOKIE, locale, { path: "/", maxAge: 60 * 60 * 24 * 365 });
-  return response;
+  return withNoindex(response);
 }
 
 export const config = {

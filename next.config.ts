@@ -28,7 +28,17 @@ const nextConfig: NextConfig = {
       }
     : {}),
   images: {
-    unoptimized: isStaticExport,
+    // The static export has no server to run Next's built-in Optimization
+    // API, so it needs a custom loader instead of the default one — NOT
+    // `unoptimized: true` (which would mean every image ships at its full
+    // original resolution, with no srcset at all: see the 2026-12-01
+    // performance audit). lib/cms/imageLoader.ts reads the manifest
+    // scripts/optimize-images.mjs writes BEFORE this build runs, handing
+    // back already-generated WebP variant paths. The Vercel build is
+    // unaffected — it keeps Next's own on-demand Optimization API.
+    ...(isStaticExport
+      ? { loader: "custom" as const, loaderFile: "./lib/cms/imageLoader.ts" }
+      : {}),
     remotePatterns: [
       { protocol: "https", hostname: "images.unsplash.com" },
       { protocol: "https", hostname: "img.youtube.com" },

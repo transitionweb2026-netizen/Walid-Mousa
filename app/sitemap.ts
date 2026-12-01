@@ -1,5 +1,5 @@
 import type { MetadataRoute } from "next";
-import { locales } from "@/lib/i18n";
+import { locales, defaultLocale } from "@/lib/i18n";
 import { SITE_URL } from "@/lib/seo";
 import { getPublicClient } from "@/lib/cms/publicClient";
 import { getSiteBranding } from "@/lib/cms/publicSettings";
@@ -32,7 +32,10 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       changeFrequency: "monthly" as const,
       priority: path === "" ? 1 : 0.8,
       alternates: {
-        languages: Object.fromEntries(locales.map((l) => [l, `${site}/${l}${path ? `/${path}` : ""}`])),
+        languages: {
+          ...Object.fromEntries(locales.map((l) => [l, `${site}/${l}${path ? `/${path}` : ""}`])),
+          "x-default": `${site}/${defaultLocale}${path ? `/${path}` : ""}`,
+        },
       },
     }))
   );

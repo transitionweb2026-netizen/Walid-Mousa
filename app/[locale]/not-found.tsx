@@ -1,6 +1,11 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { Button } from "@/components/ui/Button";
 import { getNotFoundSettings } from "@/lib/cms/publicSettings";
+
+export const metadata: Metadata = {
+  robots: { index: false, follow: false },
+};
 
 export default async function NotFound() {
   const nf = await getNotFoundSettings();
