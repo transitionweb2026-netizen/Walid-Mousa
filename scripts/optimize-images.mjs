@@ -75,8 +75,19 @@ export function pickWidths(originalWidth, breakpoints = BREAKPOINTS) {
  * imported because this file is a plain Node script (no `@/` alias, no TS
  * loader), while that one is part of the Next app. Keep both in sync if the
  * media table's URL scheme ever changes.
+ *
+ * `supabaseUrl` has no `process.env` fallback deliberately — a default of
+ * `process.env.NEXT_PUBLIC_SUPABASE_URL` would substitute in that env var
+ * even when a caller explicitly passes `supabaseUrl: undefined` to test
+ * the "unavailable" case (JS applies parameter defaults on `undefined`,
+ * not just on an omitted key), making that test's result depend on
+ * whatever happens to be ambient in process.env — unset in a plain local
+ * shell, but set job-wide in CI (confirmed empirically 2026-12-01: this
+ * exact test passed locally and failed in CI for exactly that reason).
+ * The one real caller (collectMediaImageUrls, below) always passes it
+ * explicitly anyway.
  */
-export function resolveMediaUrl(media, { supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL } = {}) {
+export function resolveMediaUrl(media, { supabaseUrl } = {}) {
   if (!media) return null;
   if (media.external_url) return media.external_url;
   if (media.bucket_id && media.storage_path) {
