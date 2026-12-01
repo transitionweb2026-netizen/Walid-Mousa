@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { preflightCheckSupabase, preflightCheckSiteUrl } from "./build-static-export.mjs";
+import { preflightCheckSupabase, preflightCheckSiteUrl, buildHtaccess } from "./build-static-export.mjs";
 
 const FAKE_ENV = {
   NEXT_PUBLIC_SUPABASE_URL: "https://fake.supabase.co",
@@ -20,6 +20,24 @@ function fakeClient(result) {
           };
         },
       };
+    },
+  });
+}
+
+// buildHtaccess() queries two different tables with two different shapes
+// (redirects: .select().eq(), awaited directly; site_settings:
+// .select().maybeSingle()) — dispatches on table name so one fake covers
+// both.
+function fakeHtaccessClient({ redirects = [], settings = null } = {}) {
+  return () => ({
+    from(table) {
+      if (table === "redirects") {
+        return { select: () => ({ eq: () => Promise.resolve({ data: redirects, error: null }) }) };
+      }
+      if (table === "site_settings") {
+        return { select: () => ({ maybeSingle: async () => ({ data: settings, error: null }) }) };
+      }
+      throw new Error(`fakeHtaccessClient: unexpected table ${table}`);
     },
   });
 }
@@ -82,4 +100,70 @@ test("site URL preflight rejects a non-http(s) scheme", () => {
 
 test("site URL preflight accepts any explicitly-set, well-formed http(s) URL — it does not validate WHICH domain", () => {
   assert.doesNotThrow(() => preflightCheckSiteUrl({ env: { NEXT_PUBLIC_SITE_URL: "https://example-not-the-real-domain.test" } }));
+});
+
+// .htaccess — regression coverage for the 2026-12-01 production bug: every
+// exported route has a same-named directory (RSC payload files), which
+// made mod_dir redirect /en/about -> /en/about/ (403, no index) and made
+// the old `!-d`-excluding rewrite rule skip itself for every single route.
+
+test("disables mod_dir's automatic trailing-slash redirect and directory listing", async () => {
+  const html = await buildHtaccess({ env: {} });
+  assert.match(html, /^DirectorySlash Off$/m);
+  assert.match(html, /^Options -Indexes$/m);
+});
+
+test("redirects a trailing-slash URL to the no-slash form when the .html sibling exists", async () => {
+  const html = await buildHtaccess({ env: {} });
+  assert.match(html, /^RewriteCond %\{DOCUMENT_ROOT\}\/\$1\.html -f$/m);
+  assert.match(html, /^RewriteRule \^\(\.\+\)\/\$ \/\$1 \[R=301,L\]$/m);
+});
+
+test("serves the sibling .html file even when a same-named directory also exists (no !-d exclusion)", async () => {
+  const html = await buildHtaccess({ env: {} });
+  assert.doesNotMatch(html, /!-d/, "excluding directories would skip this rule for every route, since one always exists");
+  assert.match(html, /^RewriteCond %\{REQUEST_FILENAME\} !-f$/m);
+  assert.match(html, /^RewriteCond %\{REQUEST_FILENAME\}\.html -f$/m);
+  assert.match(html, /^RewriteRule \^\(\.\*\)\$ \$1\.html \[L\]$/m);
+});
+
+test("still redirects www to the apex, and still serves a custom 404 page, when Supabase is unreachable", async () => {
+  const html = await buildHtaccess({ env: {} });
+  assert.match(html, /RewriteCond %\{HTTP_HOST\} \^www\\\.\(\.\+\)\$ \[NC\]/);
+  assert.match(html, /RewriteRule \^ https:\/\/%1%\{REQUEST_URI\} \[R=301,L\]/);
+  assert.match(html, /^ErrorDocument 404 \/404\.html$/m);
+});
+
+test("without Supabase reachable, generates no CMS-driven rules (no root redirect, no custom redirects, no noindex header)", async () => {
+  const html = await buildHtaccess({ env: {} });
+  assert.doesNotMatch(html, /RewriteRule \^\$/, "root redirect needs a default locale from site_settings");
+  assert.doesNotMatch(html, /X-Robots-Tag/);
+});
+
+test("redirects bare \"/\" to the default locale with NO trailing slash", async () => {
+  const html = await buildHtaccess({
+    env: FAKE_ENV,
+    createSupabaseClient: fakeHtaccessClient({ settings: { default_language: "en", default_robots: null } }),
+  });
+  assert.match(html, /^RewriteRule \^\$ \/en \[R=302,L\]$/m);
+  assert.doesNotMatch(html, /\/en\/ \[R=302,L\]/, "must not regress to the trailing-slash form that caused the production 403s");
+});
+
+test("still includes active custom redirects from the redirects table", async () => {
+  const html = await buildHtaccess({
+    env: FAKE_ENV,
+    createSupabaseClient: fakeHtaccessClient({
+      redirects: [{ from_path: "/old-page", to_path: "/new-page", status_code: 301 }],
+      settings: { default_language: "en", default_robots: null },
+    }),
+  });
+  assert.match(html, /^RewriteRule \^old-page\$ \/new-page \[R=301,L\]$/m);
+});
+
+test("still sets the noindex header sitewide when default_robots says noindex", async () => {
+  const html = await buildHtaccess({
+    env: FAKE_ENV,
+    createSupabaseClient: fakeHtaccessClient({ settings: { default_language: "en", default_robots: "noindex, nofollow" } }),
+  });
+  assert.match(html, /^Header set X-Robots-Tag "noindex, nofollow"$/m);
 });
