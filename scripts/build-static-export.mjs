@@ -244,7 +244,11 @@ export async function buildHtaccess({ env = process.env, createSupabaseClient = 
       .select("default_robots, default_language")
       .maybeSingle();
     noindexAll = Boolean(settings?.default_robots?.toLowerCase().includes("noindex"));
-    const defaultLocale = settings?.default_language ?? "en";
+    // site_settings.default_language is the single source of truth (admin-
+    // editable); "ar" here is only the code-level fallback for when that
+    // column is unset — matches lib/i18n.ts's defaultLocale (2026-12-01:
+    // Arabic is the default locale sitewide).
+    const defaultLocale = settings?.default_language ?? "ar";
 
     lines.push("");
     lines.push(

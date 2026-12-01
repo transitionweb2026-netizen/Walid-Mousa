@@ -152,6 +152,14 @@ test("redirects bare \"/\" to the default locale with NO trailing slash", async 
   assert.doesNotMatch(html, /\/en\/ \[R=302,L\]/, "must not regress to the trailing-slash form that caused the production 403s");
 });
 
+test("falls back to \"ar\" for the default locale when default_language is unset on an otherwise-reachable site_settings row", async () => {
+  const html = await buildHtaccess({
+    env: FAKE_ENV,
+    createSupabaseClient: fakeHtaccessClient({ settings: { default_language: null, default_robots: null } }),
+  });
+  assert.match(html, /^RewriteRule \^\$ \/ar \[R=302,L\]$/m);
+});
+
 test("still includes active custom redirects from the redirects table", async () => {
   const html = await buildHtaccess({
     env: FAKE_ENV,

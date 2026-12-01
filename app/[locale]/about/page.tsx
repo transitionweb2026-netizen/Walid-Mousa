@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { isLocale, type Locale } from "@/lib/i18n";
+import { isLocale, defaultLocale, type Locale } from "@/lib/i18n";
 import { heroes } from "@/data/hero";
 import { buildPageMetadata } from "@/lib/cms/publicSeo";
 import { getAboutSections } from "@/lib/cms/publicSections";
@@ -35,7 +35,7 @@ export async function generateMetadata({
   params: Promise<{ locale: string }>;
 }): Promise<Metadata> {
   const { locale: raw } = await params;
-  const locale: Locale = isLocale(raw) ? raw : "en";
+  const locale: Locale = isLocale(raw) ? raw : defaultLocale;
   const h = heroes.about;
   return buildPageMetadata({
     locale,

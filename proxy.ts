@@ -29,19 +29,31 @@ async function findRedirect(pathname: string): Promise<{ to: string; status: num
   }
 }
 
-function getPreferredLocale(request: NextRequest): Locale {
+/**
+ * `useAcceptLanguage: false` for the bare "/" case specifically (2026-12-01:
+ * Arabic is the default locale) — a browser's Accept-Language header is
+ * routinely "en" even for Arabic-speaking visitors (common OS/browser
+ * defaults in Egypt), which would silently override the intended Arabic
+ * default on a visitor's very first, cookie-less request. Every OTHER
+ * unlocalized path (e.g. "/services") still gets Accept-Language detection,
+ * unchanged.
+ */
+function getPreferredLocale(request: NextRequest, { useAcceptLanguage = true } = {}): Locale {
   const cookieLocale = request.cookies.get(LOCALE_COOKIE)?.value;
   if (cookieLocale && (locales as readonly string[]).includes(cookieLocale)) {
     return cookieLocale as Locale;
   }
 
-  const acceptLanguage = request.headers.get("accept-language") ?? "";
-  const preferred = acceptLanguage
-    .split(",")
-    .map((entry) => entry.split(";")[0]?.trim().toLowerCase().slice(0, 2))
-    .find((lang) => lang && (locales as readonly string[]).includes(lang));
+  if (useAcceptLanguage) {
+    const acceptLanguage = request.headers.get("accept-language") ?? "";
+    const preferred = acceptLanguage
+      .split(",")
+      .map((entry) => entry.split(";")[0]?.trim().toLowerCase().slice(0, 2))
+      .find((lang) => lang && (locales as readonly string[]).includes(lang));
+    if (preferred) return preferred as Locale;
+  }
 
-  return (preferred as Locale) ?? defaultLocale;
+  return defaultLocale;
 }
 
 // Runs before rendering. `/admin/*` is a separate, unlocalized zone — it goes
@@ -85,7 +97,7 @@ export async function proxy(request: NextRequest) {
     return withNoindex(NextResponse.redirect(url, redirect.status));
   }
 
-  const locale = getPreferredLocale(request);
+  const locale = getPreferredLocale(request, { useAcceptLanguage: pathname !== "/" });
   const url = request.nextUrl.clone();
   url.pathname = `/${locale}${pathname === "/" ? "" : pathname}`;
 

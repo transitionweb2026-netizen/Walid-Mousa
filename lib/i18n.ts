@@ -3,7 +3,7 @@ import { locales, type Locale } from "@/lib/types";
 export { locales };
 export type { Locale };
 
-export const defaultLocale: Locale = "en";
+export const defaultLocale: Locale = "ar";
 
 export const localeDirection: Record<Locale, "ltr" | "rtl"> = {
   en: "ltr",

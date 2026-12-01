@@ -1,4 +1,4 @@
-import { locales, type Locale } from "@/lib/i18n";
+import { locales, defaultLocale, type Locale } from "@/lib/i18n";
 
 /**
  * Absolute site origin — shared by sitemap.ts, robots.ts, layout metadata and
@@ -18,6 +18,6 @@ export function buildAlternates(locale: Locale, path: string) {
 
   return {
     canonical: `/${locale}${suffix}`,
-    languages: { ...languages, "x-default": `/en${suffix}` },
+    languages: { ...languages, "x-default": `/${defaultLocale}${suffix}` },
   };
 }
