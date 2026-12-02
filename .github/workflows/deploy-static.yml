@@ -97,6 +97,15 @@ concurrency:
 jobs:
   deploy:
     runs-on: ubuntu-latest
+    # A hard backstop — confirmed necessary 2026-12-02: a production run
+    # once spent 27 minutes in "Build static export" alone (a cold image-
+    # optimization cache encoding AVIF at a slow default setting across the
+    # whole media library; see scripts/optimize-images.mjs's AVIF_EFFORT and
+    # HERO_FORMATS comments for the actual fix). The cache step below and
+    # that script's own per-image timeout/logging are the real fixes; this
+    # is only the ceiling so a genuine hang can never burn CI minutes for
+    # hours instead of failing loudly.
+    timeout-minutes: 20
     env:
       NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
       NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
@@ -135,6 +144,23 @@ jobs:
 
       - name: Run tests
         run: npm test
+
+      # Restores scripts/optimize-images.mjs's persistent download+resize
+      # cache from the most recent prior run (restore-keys matches any
+      # image-cache-* entry, not just an exact key — there's no way to know
+      # the right exact key in advance, since it's keyed by the images'
+      # OWN content hashes, computed inside that script) and always saves
+      # a fresh snapshot after (the per-run key in `key:` never matches an
+      # existing entry, so the post-job save always fires). Confirmed
+      # 2026-12-02: without this, every run reprocesses the entire media
+      # library from scratch — see this job's timeout-minutes comment.
+      - name: Restore/save image optimization cache
+        uses: actions/cache@v4
+        with:
+          path: .image-cache
+          key: image-cache-${{ github.run_id }}
+          restore-keys: |
+            image-cache-
 
       - name: Build static export
         id: build

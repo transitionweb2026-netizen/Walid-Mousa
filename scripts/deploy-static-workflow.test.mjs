@@ -12,6 +12,26 @@ import { fileURLToPath } from "node:url";
 const workflowPath = path.resolve(fileURLToPath(new URL(".", import.meta.url)), "..", ".github", "workflows", "deploy-static.yml");
 const workflow = readFileSync(workflowPath, "utf8");
 
+test("the deploy job has a timeout-minutes ceiling (confirmed necessary 2026-12-02: a real run spent 27 minutes in Build static export alone)", () => {
+  const jobsIdx = workflow.indexOf("\njobs:");
+  const stepsIdx = workflow.indexOf("\n    steps:");
+  assert.ok(jobsIdx > -1 && stepsIdx > -1);
+  const jobHeader = workflow.slice(jobsIdx, stepsIdx);
+  assert.match(jobHeader, /timeout-minutes:\s*\d+/, "the deploy job must cap its own runtime");
+});
+
+test("the image-optimization cache is restored/saved before Build static export runs, keyed for actions/cache's per-run-save + prefix-restore pattern", () => {
+  const cacheIdx = workflow.indexOf("uses: actions/cache@");
+  const buildIdx = workflow.indexOf("name: Build static export");
+  assert.ok(cacheIdx > -1, "expected an actions/cache step for the image-optimization cache");
+  assert.ok(cacheIdx < buildIdx, "the cache must be restored before the step that reads it");
+  const cacheBlockEnd = workflow.indexOf("\n      - name:", cacheIdx);
+  const cacheBlock = workflow.slice(cacheIdx, cacheBlockEnd === -1 ? workflow.length : cacheBlockEnd);
+  assert.match(cacheBlock, /path:\s*\.image-cache/);
+  assert.match(cacheBlock, /key:\s*image-cache-\$\{\{\s*github\.run_id\s*\}\}/, "the save key must be unique per run so the post-job save always fires");
+  assert.match(cacheBlock, /restore-keys:\s*\|?\s*\n\s*image-cache-/, "restore-keys must prefix-match the most recent prior cache, not require an exact key");
+});
+
 test("the deploy step is a real step with its own id, not folded into the build step", () => {
   assert.match(workflow, /name:\s*Deploy to Hostinger[\s\S]*?id:\s*deploy/);
 });

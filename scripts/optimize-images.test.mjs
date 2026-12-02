@@ -5,14 +5,20 @@ import { readFileSync, mkdtempSync, rmSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
+import sharp from "sharp";
 
 const projectRoot = path.resolve(fileURLToPath(new URL(".", import.meta.url)), "..");
 import {
   pickWidths,
   hashBytes,
   resolveMediaUrl,
-  collectMediaImageUrls,
+  collectMediaImages,
+  processImage,
+  runWithConcurrency,
+  optimizeImages,
   BREAKPOINTS,
+  HERO_FORMATS,
+  DEFAULT_FORMATS,
   buildGeneratedManifestModule,
   writeGeneratedManifestModule,
 } from "./optimize-images.mjs";
@@ -114,19 +120,230 @@ test("regression guard: lib/cms/imageLoader.ts and imageVariants.ts never reintr
   }
 });
 
-test("collectMediaImageUrls returns an empty array (not a throw) when Supabase env vars are missing", async () => {
-  const urls = await collectMediaImageUrls({ env: {} });
-  assert.deepEqual(urls, []);
+test("collectMediaImages returns an empty array (not a throw) when Supabase env vars are missing", async () => {
+  const images = await collectMediaImages({ env: {} });
+  assert.deepEqual(images, []);
 });
 
-test("collectMediaImageUrls returns an empty array when the query errors, rather than throwing", async () => {
-  const urls = await collectMediaImageUrls({
+test("collectMediaImages returns an empty array when the query errors, rather than throwing", async () => {
+  const images = await collectMediaImages({
     env: { NEXT_PUBLIC_SUPABASE_URL: "https://x.supabase.co", SUPABASE_SERVICE_ROLE_KEY: "fake" },
     createSupabaseClient: () => ({
       from: () => ({ select: () => ({ eq: () => Promise.resolve({ data: null, error: { message: "boom" } }) }) }),
     }),
   });
-  assert.deepEqual(urls, []);
+  assert.deepEqual(images, []);
+});
+
+test("collectMediaImages resolves each row to its public URL and de-duplicates repeats", async () => {
+  const env = { NEXT_PUBLIC_SUPABASE_URL: "https://project.supabase.co", SUPABASE_SERVICE_ROLE_KEY: "fake" };
+  const rows = [
+    { bucket_id: "media", storage_path: "a.jpg", external_url: null, category: "general" },
+    { bucket_id: "media", storage_path: "a.jpg", external_url: null, category: "general" }, // same row content twice
+    { bucket_id: "media", storage_path: "b.jpg", external_url: null, category: "general" },
+  ];
+  const images = await collectMediaImages({ env, createSupabaseClient: fakeMediaClient(rows) });
+  assert.deepEqual(images, [
+    { url: "https://project.supabase.co/storage/v1/object/public/media/a.jpg", isHero: false },
+    { url: "https://project.supabase.co/storage/v1/object/public/media/b.jpg", isHero: false },
+  ]);
+});
+
+test("collectMediaImages flags category='hero' rows as isHero: true, everything else false", async () => {
+  const env = { NEXT_PUBLIC_SUPABASE_URL: "https://project.supabase.co", SUPABASE_SERVICE_ROLE_KEY: "fake" };
+  const rows = [
+    { bucket_id: "media", storage_path: "hero.jpg", external_url: null, category: "hero" },
+    { bucket_id: "media", storage_path: "doctor.jpg", external_url: null, category: "doctor" },
+    { bucket_id: "media", storage_path: "services.jpg", external_url: null, category: "services" },
+  ];
+  const images = await collectMediaImages({ env, createSupabaseClient: fakeMediaClient(rows) });
+  const byPath = (p) => images.find((i) => i.url.endsWith(p));
+  assert.equal(byPath("hero.jpg").isHero, true);
+  assert.equal(byPath("doctor.jpg").isHero, false);
+  assert.equal(byPath("services.jpg").isHero, false);
+});
+
+test("collectMediaImages: if the same URL appears under both a hero and a non-hero row, it's treated as hero (never silently downgraded)", async () => {
+  const env = { NEXT_PUBLIC_SUPABASE_URL: "https://project.supabase.co", SUPABASE_SERVICE_ROLE_KEY: "fake" };
+  const rows = [
+    { bucket_id: "media", storage_path: "shared.jpg", external_url: null, category: "hero" },
+    { bucket_id: "media", storage_path: "shared.jpg", external_url: null, category: "general" },
+  ];
+  const images = await collectMediaImages({ env, createSupabaseClient: fakeMediaClient(rows) });
+  assert.equal(images.length, 1);
+  assert.equal(images[0].isHero, true);
+});
+
+// processImage / format selection — the actual fix for the 2026-12-01
+// production run that spent 27 minutes in "Build static export": avif+jpg
+// were being generated for all ~149 media rows, when only Hero.tsx's
+// hand-rolled <picture> (via lib/cms/imageVariants.ts) ever reads them —
+// every other image goes through the next/image custom loader
+// (lib/cms/imageLoader.ts), which only ever reads a webp variant.
+
+let tinyJpegBuffer;
+test.before(async () => {
+  tinyJpegBuffer = await sharp({ create: { width: 20, height: 20, channels: 3, background: { r: 100, g: 150, b: 200 } } })
+    .jpeg()
+    .toBuffer();
+});
+
+function fakeFetchOk(buffer) {
+  return async () => ({ ok: true, status: 200, arrayBuffer: async () => buffer });
+}
+
+// processImage/optimizeImages write under CACHE_DIR, which is fixed
+// relative to this script's own location, not the cwd — so each test below
+// cleans up whatever it wrote to the real .image-cache/ afterward (using
+// fake https://test.invalid/... URLs that never collide with real media).
+
+test("processImage: a non-hero image gets DEFAULT_FORMATS (webp only), never avif or jpg", async () => {
+  const url = "https://test.invalid/non-hero-fixture.jpg";
+  try {
+    const { entry, cached } = await processImage(url, false, {}, { fetchImpl: fakeFetchOk(tinyJpegBuffer) });
+    assert.equal(cached, false);
+    const formats = new Set(entry.variants.map((v) => v.format));
+    assert.deepEqual([...formats], DEFAULT_FORMATS);
+  } finally {
+    // Clean up the real variant files this wrote under the real CACHE_DIR.
+    const { CACHE_DIR } = await import("./optimize-images.mjs");
+    rmSync(CACHE_DIR, { recursive: true, force: true });
+  }
+});
+
+test("processImage: a hero image gets the full HERO_FORMATS set (avif + webp + jpg)", async () => {
+  const url = "https://test.invalid/hero-fixture.jpg";
+  try {
+    const { entry, cached } = await processImage(url, true, {}, { fetchImpl: fakeFetchOk(tinyJpegBuffer) });
+    assert.equal(cached, false);
+    const formats = new Set(entry.variants.map((v) => v.format));
+    assert.deepEqual([...formats].sort(), [...HERO_FORMATS].sort());
+  } finally {
+    const { CACHE_DIR } = await import("./optimize-images.mjs");
+    rmSync(CACHE_DIR, { recursive: true, force: true });
+  }
+});
+
+test("processImage: a second call with the same bytes and the same isHero is reported as cached, not reprocessed", async () => {
+  const url = "https://test.invalid/cache-hit-fixture.jpg";
+  const fetchImpl = fakeFetchOk(tinyJpegBuffer);
+  try {
+    const first = await processImage(url, false, {}, { fetchImpl });
+    const manifest = { [url]: first.entry };
+    const second = await processImage(url, false, manifest, { fetchImpl });
+    assert.equal(first.cached, false);
+    assert.equal(second.cached, true);
+    assert.deepEqual(second.entry, first.entry);
+  } finally {
+    const { CACHE_DIR } = await import("./optimize-images.mjs");
+    rmSync(CACHE_DIR, { recursive: true, force: true });
+  }
+});
+
+test("processImage: switching a URL from non-hero to hero (e.g. its CMS category changed) reprocesses it instead of trusting a stale webp-only cache entry", async () => {
+  const url = "https://test.invalid/category-changed-fixture.jpg";
+  const fetchImpl = fakeFetchOk(tinyJpegBuffer);
+  try {
+    const first = await processImage(url, false, {}, { fetchImpl });
+    const manifest = { [url]: first.entry };
+    const second = await processImage(url, true, manifest, { fetchImpl });
+    assert.equal(second.cached, false, "must not report cached: true when the required format set changed");
+    const formats = new Set(second.entry.variants.map((v) => v.format));
+    assert.deepEqual([...formats].sort(), [...HERO_FORMATS].sort());
+  } finally {
+    const { CACHE_DIR } = await import("./optimize-images.mjs");
+    rmSync(CACHE_DIR, { recursive: true, force: true });
+  }
+});
+
+test("processImage: a fetch that throws an AbortError/TimeoutError is rewrapped into a clear, specific timeout message", async () => {
+  const url = "https://test.invalid/slow-fixture.jpg";
+  const fetchImpl = async () => {
+    const err = new Error("The operation was aborted");
+    err.name = "TimeoutError";
+    throw err;
+  };
+  await assert.rejects(() => processImage(url, false, {}, { fetchImpl, fetchTimeoutMs: 50 }), /timed out after 50ms/);
+});
+
+test("processImage: a non-timeout fetch error is NOT masked as a timeout — it propagates as-is", async () => {
+  const url = "https://test.invalid/dns-fail-fixture.jpg";
+  const fetchImpl = async () => {
+    throw new Error("getaddrinfo ENOTFOUND test.invalid");
+  };
+  await assert.rejects(() => processImage(url, false, {}, { fetchImpl }), /ENOTFOUND/);
+});
+
+test("processImage: a non-2xx response throws a clear error naming the status code", async () => {
+  const url = "https://test.invalid/404-fixture.jpg";
+  const fetchImpl = async () => ({ ok: false, status: 404 });
+  await assert.rejects(() => processImage(url, false, {}, { fetchImpl }), /fetch failed \(404\)/);
+});
+
+// runWithConcurrency
+
+test("runWithConcurrency processes every item exactly once, regardless of the concurrency limit", async () => {
+  const items = Array.from({ length: 10 }, (_, i) => i);
+  const seen = [];
+  await runWithConcurrency(items, 3, async (item) => {
+    seen.push(item);
+  });
+  assert.deepEqual([...seen].sort((a, b) => a - b), items);
+});
+
+test("runWithConcurrency never has more than `limit` workers running at once", async () => {
+  const items = Array.from({ length: 12 }, (_, i) => i);
+  let inFlight = 0;
+  let maxInFlight = 0;
+  await runWithConcurrency(items, 4, async () => {
+    inFlight++;
+    maxInFlight = Math.max(maxInFlight, inFlight);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    inFlight--;
+  });
+  assert.ok(maxInFlight <= 4, `expected at most 4 concurrent, saw ${maxInFlight}`);
+});
+
+test("runWithConcurrency: one item's rejection doesn't stop the others from running (worker is expected to catch its own errors)", async () => {
+  const items = [1, 2, 3, 4, 5];
+  const succeeded = [];
+  await runWithConcurrency(items, 2, async (item) => {
+    try {
+      if (item === 3) throw new Error("boom");
+      succeeded.push(item);
+    } catch {
+      // swallowed here, the way optimizeImages()'s real worker does it
+    }
+  });
+  assert.deepEqual(succeeded.sort((a, b) => a - b), [1, 2, 4, 5]);
+});
+
+// optimizeImages — progress logging. A silent multi-minute step with no
+// output is exactly what made a real 27-minute production run
+// indistinguishable from a hang (2026-12-02) — this guards that CI output
+// actually shows per-image progress in the "N/Total" form.
+
+test("optimizeImages logs per-image progress in the \"N/Total\" form and a final summary line", async () => {
+  const env = { NEXT_PUBLIC_SUPABASE_URL: "https://project.supabase.co", SUPABASE_SERVICE_ROLE_KEY: "fake" };
+  const rows = [{ bucket_id: "media", storage_path: "a.jpg", external_url: null, category: "general" }];
+  const lines = [];
+  const originalLog = console.log;
+  console.log = (...args) => lines.push(args.join(" "));
+  try {
+    await optimizeImages({
+      env,
+      createSupabaseClient: fakeMediaClient(rows),
+      fetchImpl: fakeFetchOk(tinyJpegBuffer),
+    });
+  } finally {
+    console.log = originalLog;
+    const { CACHE_DIR, GENERATED_TS_PATH } = await import("./optimize-images.mjs");
+    rmSync(CACHE_DIR, { recursive: true, force: true });
+    // Restore the committed placeholder this call just overwrote.
+    writeGeneratedManifestModule({}, { outPath: GENERATED_TS_PATH });
+  }
+  assert.ok(lines.some((l) => /^\[images\] 1\/1 /.test(l)), `expected a "1/1" progress line, got:\n${lines.join("\n")}`);
+  assert.ok(lines.some((l) => /^\[images\] done in [\d.]+s/.test(l)), `expected a final summary line, got:\n${lines.join("\n")}`);
 });
 
 // The generated module exists specifically because lib/cms/imageLoader.ts
@@ -168,18 +385,4 @@ test("writeGeneratedManifestModule writes to the given path (never the real comm
   } finally {
     rmSync(work, { recursive: true, force: true });
   }
-});
-
-test("collectMediaImageUrls resolves each row to its public URL and de-duplicates repeats", async () => {
-  const env = { NEXT_PUBLIC_SUPABASE_URL: "https://project.supabase.co", SUPABASE_SERVICE_ROLE_KEY: "fake" };
-  const rows = [
-    { bucket_id: "media", storage_path: "a.jpg", external_url: null },
-    { bucket_id: "media", storage_path: "a.jpg", external_url: null }, // same row content twice
-    { bucket_id: "media", storage_path: "b.jpg", external_url: null },
-  ];
-  const urls = await collectMediaImageUrls({ env, createSupabaseClient: fakeMediaClient(rows) });
-  assert.deepEqual(urls, [
-    "https://project.supabase.co/storage/v1/object/public/media/a.jpg",
-    "https://project.supabase.co/storage/v1/object/public/media/b.jpg",
-  ]);
 });
