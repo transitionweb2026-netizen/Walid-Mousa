@@ -1,6 +1,5 @@
 import Image from "next/image";
 import { Button } from "@/components/ui/Button";
-import { Reveal } from "@/components/motion/Reveal";
 import { HeroContactPanel } from "./HeroContactPanel";
 import { getImageVariants } from "@/lib/cms/imageVariants";
 import type { HeroContent } from "@/data/hero";
@@ -151,42 +150,41 @@ export function Hero({
             compact ? "py-12 lg:max-w-xl" : "py-16 lg:max-w-2xl lg:py-24"
           )}
         >
-          <Reveal delay={0.1}>
-            <h1
-              dir={isRtl ? "rtl" : "ltr"}
-              className={cn(
-                "text-balance font-extrabold leading-[1.12] text-brand-ink",
-                isRtl && "text-right",
-                compact ? "text-3xl sm:text-4xl lg:text-5xl" : "text-4xl sm:text-5xl lg:text-6xl"
-              )}
-            >
-              {data.headline[locale]} <span className="text-gradient-brand">{data.headlineAccent[locale]}</span>
-            </h1>
-          </Reveal>
+          {/* Deliberately NOT wrapped in <Reveal> (see that component): this
+              text sits over the LCP hero image, so it must paint in the
+              first frame, not after JS hydrates and an IntersectionObserver
+              fires. <Reveal> is still used for every other, non-LCP section
+              on the site — this is the one place it's intentionally absent. */}
+          <h1
+            dir={isRtl ? "rtl" : "ltr"}
+            className={cn(
+              "text-balance font-extrabold leading-[1.12] text-brand-ink",
+              isRtl && "text-right",
+              compact ? "text-3xl sm:text-4xl lg:text-5xl" : "text-4xl sm:text-5xl lg:text-6xl"
+            )}
+          >
+            {data.headline[locale]} <span className="text-gradient-brand">{data.headlineAccent[locale]}</span>
+          </h1>
 
-          <Reveal delay={0.2}>
-            <p
-              dir={isRtl ? "rtl" : "ltr"}
-              className={cn(
-                "mt-5 max-w-lg text-pretty text-base leading-relaxed text-brand-ink-soft sm:text-lg",
-                isRtl && "text-right"
-              )}
-            >
-              {data.description[locale]}
-            </p>
-          </Reveal>
+          <p
+            dir={isRtl ? "rtl" : "ltr"}
+            className={cn(
+              "mt-5 max-w-lg text-pretty text-base leading-relaxed text-brand-ink-soft sm:text-lg",
+              isRtl && "text-right"
+            )}
+          >
+            {data.description[locale]}
+          </p>
 
           {!compact && (
-            <Reveal delay={0.3}>
-              <div className="mt-8 flex flex-wrap items-center gap-3 sm:gap-4">
-                <Button href={primaryCta.href} size="lg" withArrow>
-                  {primaryCta.label[locale]}
-                </Button>
-                <Button href={secondaryCta.href} size="lg" variant="secondary">
-                  {secondaryCta.label[locale]}
-                </Button>
-              </div>
-            </Reveal>
+            <div className="mt-8 flex flex-wrap items-center gap-3 sm:gap-4">
+              <Button href={primaryCta.href} size="lg" withArrow>
+                {primaryCta.label[locale]}
+              </Button>
+              <Button href={secondaryCta.href} size="lg" variant="secondary">
+                {secondaryCta.label[locale]}
+              </Button>
+            </div>
           )}
         </div>
 
