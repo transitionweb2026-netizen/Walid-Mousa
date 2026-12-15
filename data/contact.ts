@@ -16,7 +16,7 @@ export const contactInfo = {
   phoneDisplay: { en: "+20 110 974 2792", ar: "+20 110 974 2792" } satisfies Localized,
   /** Digits only, no + — used for wa.me. Env var overrides this at runtime. */
   whatsapp: "201011764200",
-  email: "reception@drwalidmoussa.com",
+  email: "reception@dr-waleedmoussa.com",
 };
 
 export interface WorkingHoursRow {
