@@ -1,6 +1,8 @@
 "use client";
 
 import Image from "next/image";
+import Link from "next/link";
+import type { MouseEvent } from "react";
 import { IconBadge } from "@/components/ui/IconBadge";
 import { Icon, type IconName } from "@/components/icons/Icon";
 import { TiltCard } from "@/components/motion/TiltCard";
@@ -21,6 +23,11 @@ interface CareCardProps {
   data: CareCardData;
   locale: Locale;
   onSelect?: () => void;
+  /** This item's real, indexable detail page. When set, "View Details" is a
+   * real link to it (crawlable, shareable, works with JS disabled) that
+   * still opens the in-page modal on an ordinary left-click — unchanged
+   * behavior otherwise. Omitted for items with no dedicated route yet. */
+  href?: string;
   /** Pointer-driven 3D tilt (used on the Home surgeries grid + CTA). */
   tilt?: boolean;
   className?: string;
@@ -30,7 +37,17 @@ interface CareCardProps {
  * The one card design shared by Surgeries, Treatments and Technologies —
  * liquid glass, raised 3D border, inner sheen, teal/pink accents.
  */
-export function CareCard({ data, locale, onSelect, tilt = false, className }: CareCardProps) {
+export function CareCard({ data, locale, onSelect, href, tilt = false, className }: CareCardProps) {
+  const handleViewDetailsClick = (event: MouseEvent<HTMLAnchorElement>) => {
+    // Let a modifier-clicked or non-primary-button click behave like a
+    // normal link (new tab, new window, etc.) instead of opening the modal.
+    if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
+      return;
+    }
+    event.preventDefault();
+    onSelect?.();
+  };
+
   const card = (
     <article className="glass-card glass-card-hover glass-sheen group/card relative flex h-full flex-col overflow-hidden rounded-3xl">
       <div className="relative aspect-[16/10] w-full overflow-hidden">
@@ -55,15 +72,26 @@ export function CareCard({ data, locale, onSelect, tilt = false, className }: Ca
       <div className="flex flex-1 flex-col p-6 pt-8">
         <h3 className="text-lg font-bold leading-snug text-brand-ink">{data.title[locale]}</h3>
         <p className="mt-2.5 flex-1 text-sm leading-relaxed text-brand-muted">{data.description[locale]}</p>
-        {onSelect && (
-          <button
-            type="button"
-            onClick={onSelect}
+        {onSelect && href ? (
+          <Link
+            href={href}
+            onClick={handleViewDetailsClick}
             className="mt-5 inline-flex items-center gap-1.5 self-start text-sm font-semibold text-brand-teal-deep transition-colors hover:text-brand-pink-deep"
           >
             {siteContent.actions.viewDetails[locale]}
             <Icon name="arrow" className="h-4 w-4 rtl:rotate-180" />
-          </button>
+          </Link>
+        ) : (
+          onSelect && (
+            <button
+              type="button"
+              onClick={onSelect}
+              className="mt-5 inline-flex items-center gap-1.5 self-start text-sm font-semibold text-brand-teal-deep transition-colors hover:text-brand-pink-deep"
+            >
+              {siteContent.actions.viewDetails[locale]}
+              <Icon name="arrow" className="h-4 w-4 rtl:rotate-180" />
+            </button>
+          )
         )}
       </div>
     </article>

@@ -127,10 +127,18 @@ export function buildBreadcrumbJsonLd(items: { name: string; url: string }[]) {
   };
 }
 
-export function buildArticleJsonLd(opts: { locale: Locale; article: ArticleItem; seo?: ItemSeo | null; authorName: string; siteUrl?: string }) {
-  const { locale, article, seo, authorName, siteUrl } = opts;
+export function buildArticleJsonLd(opts: {
+  locale: Locale;
+  article: ArticleItem;
+  seo?: ItemSeo | null;
+  authorName: string;
+  siteUrl?: string;
+  /** Locale-relative path (no leading slash) this node's `@id`/`mainEntityOfPage` point at. Defaults to the articles listing page, for the aggregate JSON-LD rendered there; the per-article page passes its own `articles/<slug>` path instead. */
+  path?: string;
+}) {
+  const { locale, article, seo, authorName, siteUrl, path = "articles" } = opts;
   const base = siteUrl || SITE_URL;
-  const pageUrl = absoluteUrl(base, `/${locale}/articles`);
+  const pageUrl = absoluteUrl(base, `/${locale}/${path}`);
   const headline = (seo?.title[locale] || article.title[locale]) as string;
   const description = (seo?.description[locale] || article.excerpt[locale]) as string | undefined;
   const image = seo?.ogImage || article.image.src;

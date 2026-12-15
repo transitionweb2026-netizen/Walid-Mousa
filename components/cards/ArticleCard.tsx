@@ -1,7 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type MouseEvent } from "react";
 import Image from "next/image";
+import Link from "next/link";
 import { ArticleModal } from "@/components/cards/ArticleModal";
 import { Icon } from "@/components/icons/Icon";
 import { siteContent } from "@/data/site";
@@ -20,11 +21,21 @@ interface ArticleCardProps {
 export function ArticleCard({ article, locale, layout = "stacked", className }: ArticleCardProps) {
   const [open, setOpen] = useState(false);
 
+  const handleClick = (event: MouseEvent<HTMLAnchorElement>) => {
+    // A modifier-clicked or non-primary-button click behaves like a normal
+    // link (new tab, new window, etc.) instead of opening the modal.
+    if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
+      return;
+    }
+    event.preventDefault();
+    setOpen(true);
+  };
+
   return (
     <>
-      <button
-        type="button"
-        onClick={() => setOpen(true)}
+      <Link
+        href={`/${locale}/articles/${article.slug}`}
+        onClick={handleClick}
         className={cn(
           "glass-card glass-card-hover glass-sheen group flex w-full overflow-hidden rounded-3xl text-start outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-teal-strong",
           layout === "row" ? "flex-row items-stretch" : "flex-col",
@@ -63,7 +74,7 @@ export function ArticleCard({ article, locale, layout = "stacked", className }: 
             <Icon name="arrow" className="h-3.5 w-3.5 rtl:rotate-180" />
           </span>
         </span>
-      </button>
+      </Link>
 
       <ArticleModal article={open ? article : null} open={open} onClose={() => setOpen(false)} locale={locale} />
     </>

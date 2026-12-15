@@ -23,6 +23,7 @@ export function SurgeriesSection({ locale, surgeries = featuredSurgeries, intro 
     slug: s.slug,
     card: surgeryToCard(s),
     detail: surgeryToDetail(s),
+    href: `/${locale}/surgeries/${s.slug}`,
   }));
 
   return (

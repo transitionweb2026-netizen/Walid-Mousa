@@ -114,6 +114,58 @@ export async function getItemSeo(
   }
 }
 
+const ITEM_SEO_FK: Record<"condition_seo" | "treatment_seo" | "surgery_seo" | "article_seo", string> = {
+  condition_seo: "condition_id",
+  treatment_seo: "treatment_id",
+  surgery_seo: "surgery_id",
+  article_seo: "article_id",
+};
+
+/**
+ * Metadata for a single condition / treatment / surgery / article detail
+ * page — merges that item's `*_seo` row (edited in the admin SEO screens,
+ * previously collected but never rendered anywhere) over the item's own
+ * title/description as the fallback. Mirrors `buildPageMetadata` above but
+ * keyed by item id instead of a page slug.
+ */
+export async function buildItemMetadata(input: {
+  locale: Locale;
+  path: string; // locale-relative, no leading slash, e.g. "surgeries/<slug>"
+  table: "condition_seo" | "treatment_seo" | "surgery_seo" | "article_seo";
+  itemId: string;
+  fallbackTitle: string;
+  fallbackDescription: string;
+  fallbackImage?: string;
+}): Promise<Metadata> {
+  const { locale, path, table, itemId, fallbackTitle, fallbackDescription, fallbackImage } = input;
+  const base: Metadata = {
+    title: fallbackTitle,
+    description: fallbackDescription,
+    alternates: buildAlternates(locale, path),
+    openGraph: {
+      title: fallbackTitle,
+      description: fallbackDescription,
+      images: fallbackImage ? [fallbackImage] : undefined,
+    },
+  };
+
+  const seo = await getItemSeo(table, ITEM_SEO_FK[table], itemId);
+  if (!seo) return base;
+
+  const title = pick(locale, seo.title.en, seo.title.ar) ?? fallbackTitle;
+  const description = pick(locale, seo.description.en, seo.description.ar) ?? fallbackDescription;
+  const image = seo.ogImage ?? fallbackImage;
+
+  return {
+    title,
+    description,
+    alternates: { ...buildAlternates(locale, path), canonical: seo.canonical || buildAlternates(locale, path).canonical },
+    robots: { index: seo.isIndexed, follow: seo.isFollowed },
+    openGraph: { title, description, images: image ? [image] : undefined },
+    twitter: { card: "summary_large_image", title, description, images: image ? [image] : undefined },
+  };
+}
+
 /** Batched per-article SEO overrides, keyed by article id — used for Article JSON-LD on the articles page. */
 export async function getArticleSeoMap(articleIds: string[]): Promise<Map<string, ItemSeo>> {
   const map = new Map<string, ItemSeo>();

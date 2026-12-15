@@ -53,7 +53,13 @@ export default async function ServicesPage({ params }: PageProps<"/[locale]/serv
   ]);
 
   const cref = (c: { url: string }) => `/${locale}${c.url}`;
-  const surgeryItems = surgeries.map((s) => ({ id: s.id, slug: s.slug, card: surgeryToCard(s), detail: surgeryToDetail(s) }));
+  const surgeryItems = surgeries.map((s) => ({
+    id: s.id,
+    slug: s.slug,
+    card: surgeryToCard(s),
+    detail: surgeryToDetail(s),
+    href: `/${locale}/surgeries/${s.slug}`,
+  }));
   const techItems = technologies.map((t) => ({ id: t.id, slug: t.slug, card: technologyToCard(t), detail: technologyToDetail(t) }));
   const h = heroes.services;
   const nav = navigationItems.find((n) => n.key === "services");

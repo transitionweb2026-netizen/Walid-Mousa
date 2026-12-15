@@ -27,6 +27,7 @@ export function SpecialtyTreatmentsSection({ specialty, locale, index }: Props) 
     slug: t.slug,
     card: specialtyTreatmentToCard(t),
     detail: specialtyTreatmentToDetail(t),
+    href: `/${locale}/treatments/${t.slug}`,
   }));
 
   const tint = tints[index % tints.length];

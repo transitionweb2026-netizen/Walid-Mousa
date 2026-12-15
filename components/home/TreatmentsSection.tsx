@@ -36,6 +36,7 @@ export function TreatmentsSection({ locale, conditions = fbConditions, intro }: 
     slug: c.slug,
     card: conditionToCard(c),
     detail: conditionToDetail(c),
+    href: `/${locale}/conditions/${c.slug}`,
   }));
 
   return (

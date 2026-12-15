@@ -13,6 +13,8 @@ interface CareGridItem {
   slug: string;
   card: CareCardData;
   detail: CareDetailItem;
+  /** This item's real, indexable detail page, if one exists yet. */
+  href?: string;
 }
 
 interface CareGridProps {
@@ -43,7 +45,7 @@ export function CareGrid({ items, locale, hashPrefix, tilt = false, columns = 4,
             id={`${hashPrefix}-${item.slug}`}
             className="h-full scroll-mt-28"
           >
-            <CareCard data={item.card} locale={locale} onSelect={() => select(item)} tilt={tilt} />
+            <CareCard data={item.card} locale={locale} onSelect={() => select(item)} href={item.href} tilt={tilt} />
           </StaggerItem>
         ))}
       </Stagger>

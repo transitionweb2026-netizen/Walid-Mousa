@@ -3,6 +3,7 @@ import { locales, defaultLocale } from "@/lib/i18n";
 import { SITE_URL } from "@/lib/seo";
 import { getPublicClient } from "@/lib/cms/publicClient";
 import { getSiteBranding } from "@/lib/cms/publicSettings";
+import { getConditions, getSpecialties, getSurgeries, getArticles } from "@/lib/cms/publicContent";
 
 const FALLBACK_PATHS = ["", "about", "services", "videos", "articles", "contact"];
 
@@ -15,13 +16,16 @@ export const dynamic = "force-dynamic";
 /**
  * Dynamic sitemap — reads `pages` + `page_seo` from Supabase so a page an
  * admin sets to noindex (or renames) drops out automatically; falls back to
- * the fixed 6-route list when Supabase is unconfigured/unreachable. Articles
- * have no dedicated route (they're shown in a modal on /articles) so they
- * aren't listed as separate URLs — listing fragment URLs that 404 would be
- * worse for SEO than omitting them.
+ * the fixed 6-route list when Supabase is unconfigured/unreachable. Every
+ * condition / treatment / surgery / article also has its own real route
+ * (app/[locale]/{conditions,treatments,surgeries,articles}/[slug]) now, so
+ * those are listed too — each item's own `*_seo.is_indexed` (surfaced via
+ * `buildItemMetadata`) still governs whether it's actually indexed; this
+ * sitemap only helps it get crawled.
  */
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
-  const [entries, branding] = await Promise.all([getEntries(), getSiteBranding()]);
+  const [pageEntries, itemEntries, branding] = await Promise.all([getPageEntries(), getItemEntries(), getSiteBranding()]);
+  const entries = [...pageEntries, ...itemEntries];
   // Prefer the live, admin-editable website_url over the build-time
   // SITE_URL fallback, consistent with canonical/OG/JSON-LD elsewhere.
   const site = (branding.websiteUrl || SITE_URL).replace(/\/+$/, "");
@@ -41,7 +45,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   );
 }
 
-async function getEntries(): Promise<{ path: string; lastModified: Date }[]> {
+async function getPageEntries(): Promise<{ path: string; lastModified: Date }[]> {
   const fallback = FALLBACK_PATHS.map((path) => ({ path, lastModified: new Date() }));
   const supabase = await getPublicClient();
   if (!supabase) return fallback;
@@ -56,5 +60,29 @@ async function getEntries(): Promise<{ path: string; lastModified: Date }[]> {
   } catch (e) {
     console.error("[cms] sitemap failed:", e);
     return fallback;
+  }
+}
+
+/** One URL per condition / treatment / surgery / article — same getters the
+ * pages themselves use, so this list always matches what's actually routable. */
+async function getItemEntries(): Promise<{ path: string; lastModified: Date }[]> {
+  const now = new Date();
+  try {
+    const [conditions, specialties, surgeries, articles] = await Promise.all([
+      getConditions(),
+      getSpecialties(),
+      getSurgeries(),
+      getArticles(),
+    ]);
+    const treatmentSlugs = specialties.flatMap((s) => s.treatments.map((t) => t.slug));
+    return [
+      ...conditions.map((c) => ({ path: `conditions/${c.slug}`, lastModified: now })),
+      ...treatmentSlugs.map((slug) => ({ path: `treatments/${slug}`, lastModified: now })),
+      ...surgeries.map((s) => ({ path: `surgeries/${s.slug}`, lastModified: now })),
+      ...articles.map((a) => ({ path: `articles/${a.slug}`, lastModified: new Date(a.date) })),
+    ];
+  } catch (e) {
+    console.error("[cms] sitemap item entries failed:", e);
+    return [];
   }
 }
